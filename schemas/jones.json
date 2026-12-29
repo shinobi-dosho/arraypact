@@ -1,0 +1,92 @@
+{
+  "dimensions": {
+    "frequency": {},
+    "input_": {
+      "size": 2
+    },
+    "output": {
+      "size": 2
+    }
+  },
+  "format": "arraypact/v1",
+  "roles": [
+    {
+      "checks": {
+        "finite": true,
+        "order": "either",
+        "positive": true
+      },
+      "dims": [
+        "frequency"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "frequency",
+      "source": "nu"
+    },
+    {
+      "allowed": [
+        "Hz",
+        "kHz",
+        "MHz",
+        "GHz"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.units"
+    },
+    {
+      "allowed": [
+        "TOPO"
+      ],
+      "keys": "observer",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.observer"
+    },
+    {
+      "checks": {
+        "labels": [
+          "X",
+          "Y"
+        ],
+        "unique": true
+      },
+      "dims": [
+        "output"
+      ],
+      "kind": "coord",
+      "kinds": "UT",
+      "role": "output",
+      "source": "receptor_out"
+    },
+    {
+      "checks": {
+        "labels": [
+          "X",
+          "Y"
+        ],
+        "unique": true
+      },
+      "dims": [
+        "input_"
+      ],
+      "kind": "coord",
+      "kinds": "UT",
+      "role": "input_",
+      "source": "receptor_in"
+    },
+    {
+      "dims": [
+        "frequency",
+        "output",
+        "input_"
+      ],
+      "kind": "var",
+      "kinds": "c",
+      "role": "matrix",
+      "source": "J"
+    }
+  ]
+}

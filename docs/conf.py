@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-project = "PROJECT_NAME"
+project = "ArrayPact"
 author = "Sphesihle Makhathini"
 # Computed, not pinned: a hardcoded year is wrong every January and nobody
 # notices. `tz=UTC` because ruff's DTZ rules are selected -- a naive
@@ -27,7 +27,4 @@ html_static_path = []
 
 intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
 
-# CI builds with -W, so an unresolved reference fails the build. That is the
-# point: it catches a link to a repo-root file (AGENTS.md, CODE_OF_CONDUCT.md)
-# that is not part of the docs tree.
-nitpicky = False
+myst_heading_anchors = 3

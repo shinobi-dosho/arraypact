@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "arraypact-radio"
+version = "0.1.0.dev6"
+description = "Radio astronomy types and schema profiles for ArrayPact"
+authors = [
+    {name = "Sphesihle Makhathini", email = "sphemakh@gmail.com"},
+]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = ["arraypact==0.1.0.dev6", "numpy>=2"]
+
+[project.urls]
+Homepage = "https://github.com/shinobi-dosho/arraypact"
+Documentation = "https://arraypact.readthedocs.io"
+Repository = "https://github.com/shinobi-dosho/arraypact"
+"Issue Tracker" = "https://github.com/shinobi-dosho/arraypact/issues"
+Changelog = "https://github.com/shinobi-dosho/arraypact/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/arraypact_radio", "/LICENSE", "/NOTICE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/arraypact_radio"]

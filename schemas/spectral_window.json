@@ -1,0 +1,66 @@
+{
+  "dimensions": {
+    "frequency": {}
+  },
+  "format": "arraypact/v1",
+  "roles": [
+    {
+      "checks": {
+        "finite": true,
+        "order": "either",
+        "positive": true
+      },
+      "dims": [
+        "frequency"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "frequency",
+      "source": null
+    },
+    {
+      "allowed": [
+        "Hz",
+        "kHz",
+        "MHz",
+        "GHz"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.units"
+    },
+    {
+      "checks": {
+        "finite": true,
+        "order": "either"
+      },
+      "dims": [
+        "frequency"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "velocity",
+      "source": null
+    },
+    {
+      "allowed": [
+        "m/s",
+        "km/s"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "velocity",
+      "role": "velocity.units"
+    },
+    {
+      "allowed": [
+        "radio"
+      ],
+      "keys": "doppler_type",
+      "kind": "attr",
+      "owner": "velocity",
+      "role": "velocity.doppler_type"
+    }
+  ]
+}

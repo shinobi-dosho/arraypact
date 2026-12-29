@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches:
       - main
@@ -18,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
 
     steps:
       - name: Checkout
@@ -38,13 +39,39 @@ jobs:
       # morning -- a red one tomorrow could be this repo's fault or a
       # dependency's, and the log cannot tell you which.
       - name: Lint (ruff)
-        run: uv run --python ${{ matrix.python-version }} --locked --group tests ruff check src tests docs
+        run: uv run --python ${{ matrix.python-version }} --locked --no-default-groups --group tests ruff check .
 
       - name: Check formatting (ruff)
-        run: uv run --python ${{ matrix.python-version }} --locked --group tests ruff format --check --diff src tests docs
+        run: uv run --python ${{ matrix.python-version }} --locked --no-default-groups --group tests ruff format --check --diff .
 
       - name: Run tests
-        run: uv run --python ${{ matrix.python-version }} --locked --group tests pytest -q
+        run: uv run --python ${{ matrix.python-version }} --locked --no-default-groups --group tests pytest -q
+
+      - name: Check installed wheels
+        if: matrix.python-version == '3.12'
+        run: |
+          uv build --all-packages
+          wheel_env="$RUNNER_TEMP/arraypact-wheel"
+          uv venv --python 3.12 "$wheel_env"
+          uv pip install --python "$wheel_env/bin/python" dist/arraypact-*.whl
+          "$wheel_env/bin/python" -I - <<'PY'
+          import sys
+          from importlib.resources import files
+          from importlib.util import find_spec
+
+          import ArrayPact
+
+          assert ArrayPact.__name__ == "ArrayPact"
+          assert files(ArrayPact).joinpath("spectral-si.txt").is_file()
+          for name in ("arraypact", "arraypact_radio", "pint", "dask"):
+              assert name not in sys.modules
+              assert find_spec(name) is None
+          PY
+          "$wheel_env/bin/python" -I -W error examples/portable.py
+
+          uv pip install --python "$wheel_env/bin/python" dist/arraypact_radio-*.whl
+          uv pip check --python "$wheel_env/bin/python"
+          "$wheel_env/bin/python" -I -W error examples/tutorial_velocity.py
 
   docs:
     name: Docs
@@ -63,7 +90,7 @@ jobs:
       # repo-root file that Sphinx also renders but cannot resolve, which is
       # otherwise invisible in review.
       - name: Build docs
-        run: uv run --locked --group docs sphinx-build -b html docs docs/_build/html -W --keep-going
+        run: uv run --locked --no-default-groups --group docs sphinx-build -b html docs docs/_build/html -W --keep-going
 
   audit:
     name: Dependency audit
@@ -87,9 +114,9 @@ jobs:
       # green job mean the same thing.
       - name: Export locked dependencies
         run: |
-          uv export --frozen --no-emit-project --no-default-groups --no-hashes \
-            --format requirements-txt -o requirements-audit.txt
+          uv export --frozen --all-packages --extra units --no-emit-workspace --no-default-groups \
+            --no-hashes --format requirements-txt -o requirements-audit.txt
           cat requirements-audit.txt
 
       - name: pip-audit
-        run: uv run --locked --group audit pip-audit --no-deps --requirement requirements-audit.txt
+        run: uv run --locked --no-default-groups --group audit pip-audit --no-deps --requirement requirements-audit.txt

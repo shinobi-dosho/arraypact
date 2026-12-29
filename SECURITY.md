@@ -27,34 +27,29 @@ and credit you in the release notes if you'd like.
 
 ## Security posture
 
-Replace this section with what is actually true of *this* project. It is the
-part of the file worth writing: the version table and the reporting address are
-the same everywhere, but the threat model is not, and a reviewer needs to know
-which of the guarantees below this project actually makes.
+Schema and conversion-plan JSON are data. Loading them resolves supported
+fields and format versions with the core codec. The loader never imports an
+authoring module or executes code named in a document. Plan replay rebuilds the
+plan from the schema, requested targets and current node metadata, then checks
+the rebuilt result before applying it.
 
-The organisation-wide baselines, which hold unless a project says otherwise:
+The core has no shell commands or dataset writers. It accepts xarray objects
+already opened by the caller. Callers are responsible for the safety of storage
+backends and the scientific trustworthiness of supplied schemas, metadata and
+unit tables. Coordinate validation loads the requested vectors into memory, and
+large unconstrained searches can use substantial resources. Apply input size
+limits at the application boundary when serving untrusted callers.
 
-- **No `eval`/`exec` of content the tools read.** Config, data files and
-  metadata are *data*. Anything that could arrive from elsewhere is never
-  executed.
-- **No shell.** Where a command is executed, it goes out as a list-form
-  `subprocess` argv — never `shell=True`, never string interpolation into a
-  shell.
-- **Untrusted input stays untrusted.** Reading someone else's file should not be
-  able to execute their code. A way around that is a security issue.
-- **Writes are explicit.** Operations that would overwrite existing data require
-  an explicit `overwrite`/`force` rather than clobbering by default.
-
-If this project deliberately executes something a caller supplies — a query
-language, a user-supplied expression — say so here plainly and explain the
-handling, rather than leaving it to be discovered.
+Conversion returns a Dataset. Unchanged arrays may still share data with the
+input. The repository's example exporter writes the tracked JSON files when
+explicitly invoked.
 
 ## Dependency discipline
 
 Runtime dependencies are pinned in `uv.lock` and audited by `pip-audit`, run
-both by `.githooks/pre-commit` (on commits touching `pyproject.toml` or
-`uv.lock`) and by the `audit` CI job. Both audit the locked *runtime* set — the
-versions this package inflicts on someone who installs it.
+both by `.githooks/pre-commit` (on commits touching a workspace manifest or
+`uv.lock`) and by the `audit` CI job. Both audit the locked external runtime
+dependencies for both distributions, including the optional `units` extra.
 
 When an advisory lands, raise the floor in `pyproject.toml` as well as
 regenerating the lock: the lock alone protects this repo's checkouts, but a

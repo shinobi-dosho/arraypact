@@ -1,28 +1,27 @@
-# Contributing to PROJECT_NAME
+# Contributing to ArrayPact
 
-Thanks for your interest in contributing! Replace this paragraph with one or two
-sentences on what PROJECT_NAME is and what kind of contribution is most useful
-right now — that steers people better than a long list further down.
+ArrayPact validates scientific array contracts and plans numeric representation
+changes. A small example dataset with expected bindings or diagnostics makes
+a useful bug report or new profile proposal.
 
 Everyone taking part is expected to follow the
-[Code of Conduct](https://github.com/shinobi-dosho/PROJECT_NAME/blob/main/CODE_OF_CONDUCT.md).
+[Code of Conduct](https://github.com/shinobi-dosho/arraypact/blob/main/CODE_OF_CONDUCT.md).
 
 ## Scope and philosophy
 
-Our core philosophy: **avoid unnecessary complexity like the plague**.
+Keep shared constraints explicit and portable. The core package owns
+generic matching, checks and conversion. The radio package expresses selected
+consumer requirements through the same API available to downstream authors.
+Producer adapters and operations such as resampling, calibration and reference
+frame transformations belong with the consuming project.
 
-State what this project does and, more usefully, what it does not. A feature
-that would widen the scope is out of scope however useful; the right home for it
-is usually a different project. Being explicit here is what lets a reviewer say
-no without relitigating the whole design.
-
-See **[`AGENTS.md`](https://github.com/shinobi-dosho/PROJECT_NAME/blob/main/AGENTS.md)**
+See **[`AGENTS.md`](https://github.com/shinobi-dosho/arraypact/blob/main/AGENTS.md)**
 for the design rationale and the conventions review comments are drawn from.
 Read it before changing anything structural.
 
 ## Ways to contribute
 
-- **Report bugs** via [issues](https://github.com/shinobi-dosho/PROJECT_NAME/issues).
+- **Report bugs** via [issues](https://github.com/shinobi-dosho/arraypact/issues).
   A report that says what you ran, what the input looked like, and what happened
   instead is worth more than a traceback alone. Security issues go to
   `SECURITY.md`, never to a public issue.
@@ -34,41 +33,36 @@ Read it before changing anything structural.
 
 ## Development setup
 
-The project uses [uv](https://docs.astral.sh/uv/):
+Use Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/shinobi-dosho/PROJECT_NAME.git
-cd PROJECT_NAME
-uv sync --group dev
+git clone https://github.com/shinobi-dosho/arraypact.git
+cd arraypact
+uv sync --locked
 uv run pytest
-uv run ruff check src tests docs
+uv run ruff check .
 
 # enable the repo's pre-commit hook (once per clone)
 git config core.hooksPath .githooks
 ```
 
-Enabling the hook is the only setup step that is not uv's job — git will not let
-a repository turn on an executable hook by itself, which is why the `git config`
-is manual; skip it and you simply get no hook.
+Run the `git config` command once per clone to enable the tracked hook.
 
 ### The pre-commit hook
 
 `.githooks/pre-commit` is a tracked shell script (no `pre-commit` framework, no
-separate pinned tool universe). It does two jobs with deliberately different
-triggers:
+separate pinned tool universe). It runs two checks.
 
 - **lint** — `ruff check` and `ruff format --check` over staged Python files, on
-  every commit that touches `.py`. Fast. It runs the project's own pinned ruff
-  through `uv run`, so it agrees with CI's lint job by construction. A format
-  failure is fixed with `uv run ruff format <file> && git add <file>`; the hook
-  never rewrites files behind your back.
+  every commit that touches `.py`. The hook uses the same locked Ruff version
+  as CI. To fix a format failure, run `uv run ruff format <file>` and stage the
+  updated file.
 - **audit** — `uv lock --check` then `pip-audit` over the locked runtime
-  dependencies, and **only** when the commit touches `pyproject.toml` or
-  `uv.lock`. pip-audit is a network round trip per pinned package; charging that
-  to a docstring fix teaches people to reach for `--no-verify`.
+  dependencies for both distributions, including the `units` extra. It runs
+  when the commit touches either workspace manifest or `uv.lock`.
 
-`git commit --no-verify` bypasses it. CI runs `uv sync --locked`, so a dependency
-change means committing the updated `uv.lock`.
+`git commit --no-verify` bypasses the hook. CI runs lint and tests with
+`uv run --locked`. Update and commit `uv.lock` when dependencies change.
 
 ## Testing
 
@@ -76,12 +70,12 @@ change means committing the updated `uv.lock`.
 uv run pytest -q
 ```
 
-Assert the shape a real caller depends on, not that construction succeeded. A bug
-fix comes with a regression test that fails without the fix.
+Assert the bindings, diagnostics and values a caller depends on. Add a regression
+test that fails before the fix.
 
 ## Code style
 
-- **Lint must be clean**: `uv run ruff check src tests docs` should report no errors.
+- Run `uv run ruff check .` before opening a pull request.
   Ruff runs at `line-length = 100` with the rule set selected in
   `pyproject.toml` — stated outright rather than inherited, so a ruff release
   cannot widen it under you.
@@ -93,24 +87,23 @@ fix comes with a regression test that fails without the fix.
 ## Documentation
 
 ```bash
-uv sync --group docs
+uv sync --locked
 uv run sphinx-build -b html docs docs/_build/html -W --keep-going
 ```
 
-`-W` matches CI: warnings are errors. Note that relative links to repo-root files
-(`AGENTS.md`, `CODE_OF_CONDUCT.md`) will fail this build if the target is not in
-the docs tree — use absolute GitHub URLs in files Sphinx renders.
+With `-W`, warnings fail the build in CI and locally. Use absolute GitHub URLs
+for links to repository-root files in the Markdown Sphinx renders.
 
 ## Pull requests
 
 1. Branch off `main` and keep PRs **small and focused** — one logical change per
    PR is much easier to review.
-2. Make sure `uv run pytest -q` and `uv run ruff check src tests docs` pass locally,
+2. Make sure `uv run pytest -q` and `uv run ruff check .` pass locally,
    and that docs build if you touched public API.
 3. Push and open a PR against `main`. Reference any related issue
    (e.g. "Closes #12").
-4. **CI must be green.** The `test` job runs the suite and lint across the
-   supported Python versions — that's the merge gate.
+4. **CI must be green.** The matrix runs tests and Ruff on Python 3.12,
+   3.13 and 3.14. CI also builds the docs and audits locked runtime dependencies.
 
 ### Commit messages
 
@@ -123,19 +116,20 @@ in the PR description — see
 
 ## Versioning and releases
 
-The project follows [Semantic Versioning](https://semver.org/). **Contributors
-don't cut releases** — that's a maintainer task. The maintainer bumps `version`
-in `pyproject.toml` and publishes a GitHub Release, which triggers the publish
-workflow to build and upload to PyPI.
+The project follows [Semantic Versioning](https://semver.org/). The maintainer
+updates both workspace versions, the exact core pin in `radio/pyproject.toml`,
+`CITATION.cff` and `uv.lock`. Publishing a GitHub Release runs CI and builds
+wheels and source distributions for both packages. The publish workflow uses
+trusted publishing configured separately for each distribution.
 
 ## License
 
 By contributing, you agree that your contributions are licensed under the
-project's [Apache License 2.0](https://github.com/shinobi-dosho/PROJECT_NAME/blob/main/LICENSE).
+project's [Apache License 2.0](https://github.com/shinobi-dosho/arraypact/blob/main/LICENSE).
 
 You are responsible for ensuring that you have the right to submit your
 contribution under this licence, including any necessary employer or
 third-party permissions. Do not submit confidential, proprietary, or
 otherwise restricted material that you are not authorised to release.
 The project's open-source terms apply irrespective of contributors'
-employment or institutional affiliations. See [NOTICE](https://github.com/shinobi-dosho/PROJECT_NAME/blob/main/NOTICE).
+employment or institutional affiliations. See [NOTICE](https://github.com/shinobi-dosho/arraypact/blob/main/NOTICE).

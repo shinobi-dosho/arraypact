@@ -1,7 +1,7 @@
 name: Publish to PyPI
 
-# Release-triggered, matching the rest of the organisation: the maintainer bumps
-# `version` in pyproject.toml and publishes a GitHub Release. CI runs first --
+# Release-triggered, matching the rest of the organisation: the maintainer updates
+# both workspace manifests and publishes a GitHub Release. CI runs first --
 # a release that cannot pass its own test suite should not reach PyPI, and PyPI
 # does not allow a version to be re-uploaded even after deletion.
 on:
@@ -25,7 +25,7 @@ jobs:
         with:
           enable-cache: true
       - name: Build sdist and wheel
-        run: uv build
+        run: uv build --all-packages
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -35,8 +35,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
-    # Trusted publishing: no API token stored in the repo. Configure the
-    # publisher once at https://pypi.org/manage/account/publishing/
+    # Trusted publishing: no API token stored in the repo. Configure a
+    # publisher for each distribution at https://pypi.org/manage/account/publishing/
     permissions:
       id-token: write
     steps:
