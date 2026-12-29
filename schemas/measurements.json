@@ -1,0 +1,141 @@
+{
+  "dimensions": {
+    "chan": {},
+    "corr": {},
+    "row": {}
+  },
+  "format": "arraypact/v3",
+  "roles": [
+    {
+      "dims": [
+        "row",
+        "chan",
+        "corr"
+      ],
+      "kind": "var",
+      "kinds": "c",
+      "role": "data",
+      "source": "DATA",
+      "units": {
+        "mode": "same",
+        "power": 1,
+        "symbol": "U"
+      }
+    },
+    {
+      "dims": [
+        "row",
+        "chan",
+        "corr"
+      ],
+      "kind": "var",
+      "kinds": "bu",
+      "of": {
+        "dtype": null,
+        "parent": "data"
+      },
+      "role": "flag",
+      "source": "FLAG"
+    },
+    {
+      "dims": [
+        "row",
+        "corr"
+      ],
+      "kind": "var",
+      "kinds": "f",
+      "of": {
+        "dtype": null,
+        "parent": "data"
+      },
+      "role": "sigma",
+      "source": "SIGMA",
+      "units": {
+        "mode": "same",
+        "power": 1,
+        "symbol": "U"
+      }
+    },
+    {
+      "dims": [
+        "row",
+        "chan",
+        "corr"
+      ],
+      "kind": "var",
+      "kinds": "",
+      "of": {
+        "dtype": "real",
+        "parent": "data"
+      },
+      "role": "spectrum",
+      "source": "SIGMA_SPECTRUM",
+      "units": {
+        "mode": "compatible",
+        "power": 1,
+        "symbol": "U"
+      }
+    },
+    {
+      "dims": [
+        "row",
+        "corr"
+      ],
+      "kind": "var",
+      "kinds": "",
+      "of": {
+        "dtype": "same",
+        "parent": "sigma"
+      },
+      "role": "variance",
+      "source": "VARIANCE",
+      "units": {
+        "mode": "same",
+        "power": 2,
+        "symbol": "U"
+      }
+    }
+  ],
+  "unit_variables": {
+    "U": {
+      "units": {
+        "V": {
+          "dimension": {
+            "[current]": -1,
+            "[length]": 2,
+            "[mass]": 1,
+            "[time]": -3
+          },
+          "scale": "1E+3"
+        },
+        "V**2": {
+          "dimension": {
+            "[current]": -2,
+            "[length]": 4,
+            "[mass]": 2,
+            "[time]": -6
+          },
+          "scale": "1E+6"
+        },
+        "mV": {
+          "dimension": {
+            "[current]": -1,
+            "[length]": 2,
+            "[mass]": 1,
+            "[time]": -3
+          },
+          "scale": "1"
+        },
+        "mV**2": {
+          "dimension": {
+            "[current]": -2,
+            "[length]": 4,
+            "[mass]": 2,
+            "[time]": -6
+          },
+          "scale": "1"
+        }
+      }
+    }
+  }
+}

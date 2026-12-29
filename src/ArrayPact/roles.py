@@ -1,0 +1,533 @@
+"""Resolve roles using metadata and optional, explicitly requested coordinate reads.
+
+A location is relative to the selected node, for example ("coords", "nu", "attrs", "units").
+Name selectors search just one namespace. Missing explicit references never trigger inference.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
+import xarray as xr
+
+from .dtypes import DTypeRule
+from .matcher import (
+    Choice,
+    Field,
+    Match,
+    Pattern,
+    RoleRef,
+    check_refs,
+    match_node,
+    summarize,
+)
+from .relations import ArrayLink, family_roots
+from .units import Unit, UnitRule
+from .values import Values
+
+if TYPE_CHECKING:
+    from .conversion import ConversionPlan
+
+Scalar = str | int | float | bool
+Location = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FromAttr:
+    """Follow literal mapping keys in dataset metadata to obtain one array name."""
+
+    path: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Var:
+    role: str
+    dims: Pattern
+    kinds: str = ""
+    source: str | tuple[str, ...] | FromAttr | None = None
+
+    units: UnitRule | None = field(default=None, kw_only=True)
+    of: ArrayLink | None = field(default=None, kw_only=True)
+    dtype: DTypeRule | None = field(default=None, kw_only=True)
+
+    def field(self, name: str) -> Field:
+        kinds = self.kinds
+        if self.dtype is not None:
+            required = self.dtype.kinds if self.dtype.binds else "f"
+            if required and kinds:
+                kinds = "".join(k for k in kinds if k in required)
+                if not kinds:
+                    raise ValueError(f"{self.role}: incompatible dtype kind restrictions")
+            elif required:
+                kinds = required
+        return Field(name, self.dims, kinds, coord=isinstance(self, Coord))
+
+
+@dataclass(frozen=True)
+class Coord(Var):
+    """A role restricted to the coordinate namespace."""
+
+    values: Values | None = None
+
+
+@dataclass(frozen=True)
+class Attr:
+    """A scalar attribute on the dataset or on the array bound to 'owner'."""
+
+    role: str
+    keys: str | tuple[str, ...]
+    owner: str | None = None
+    allowed: tuple[Scalar, ...] = ()
+
+
+def _keys(value: str | tuple[str, ...]) -> tuple[str, ...]:
+    if isinstance(value, str):
+        return (value,)
+    if not isinstance(value, tuple) or not value or not all(isinstance(k, str) for k in value):
+        raise ValueError("expected a literal key or nonempty tuple of keys")
+    return tuple(sorted(set(value)))
+
+
+def _describe(loc: Location) -> str:
+    return ".".join(f"{space}[{name!r}]" for space, name in zip(loc[::2], loc[1::2], strict=True))
+
+
+def _names(ds: xr.Dataset, spec: Var) -> tuple[str, ...]:
+    source = spec.source
+    if isinstance(source, FromAttr):
+        value = ds.attrs
+        where = "attrs"
+        for key in source.path:
+            where += f"[{key!r}]"
+            if not isinstance(value, Mapping) or key not in value:
+                raise ValueError(f"{spec.role}: missing metadata at {where}")
+            value = value[key]
+        if not isinstance(value, str):
+            raise TypeError(f"{spec.role}: {where} must hold a string name")
+        if value not in (ds.coords if isinstance(spec, Coord) else ds.data_vars):
+            kind = "coordinate" if isinstance(spec, Coord) else "data variable"
+            raise ValueError(f"{spec.role}: {where} references missing {kind} {value!r}")
+        return (value,)
+    if source is not None:
+        return _keys(source)
+    available = ds.coords if isinstance(spec, Coord) else ds.data_vars
+    return tuple(sorted(k for k in available if isinstance(k, str)))
+
+
+@dataclass(frozen=True)
+class Bound:
+    """Read-only bindings to the original xarray arrays and scalar metadata."""
+
+    path: str
+    sources: Mapping[str, Location]
+    dims: Mapping[str, str | tuple[str, ...]]
+    _values: Mapping[str, xr.DataArray | Scalar] = field(repr=False)
+
+    units: Mapping[str, Unit] = field(default_factory=lambda: MappingProxyType({}))
+
+    dtypes: Mapping[str, np.dtype] = field(default_factory=lambda: MappingProxyType({}))
+
+    def unit_factor(self, source: str, target: str) -> float:
+        """Multiply a source value by this factor to express it in the target role's units."""
+        return self.units[source].factor_to(self.units[target])
+
+    def __getitem__(self, role: str) -> xr.DataArray | Scalar:
+        return self._values[role]
+
+
+@dataclass(frozen=True)
+class Report:
+    path: str
+    choice: Choice
+    _ds: xr.Dataset = field(repr=False)
+    _roles: tuple[Var | Attr, ...] = field(repr=False)
+
+    _checks: tuple[Coord, ...] = ()
+
+    @property
+    def pending_coordinates(self) -> tuple[str, ...]:
+        """Coordinate roles awaiting a read, including obligations hidden by project()."""
+        return tuple(s.role for s in self._checks)
+
+    @property
+    def validation(self) -> str:
+        return "incomplete" if self._checks else self.choice.validation
+
+    @property
+    def resolution(self) -> str:
+        return "incomplete" if self._checks else self.choice.resolution
+
+    def check_coordinates(self) -> "Report":
+        """Read just the requested vectors. A rejected candidate cannot supply bindings."""
+        if not self._checks:
+            return self
+        vectors = {}
+        survivors = []
+        rejected = set()
+        for branch in self.choice.branches:
+            failures = []
+            for spec in self._checks:
+                location = branch.bindings[RoleRef(spec.role)]
+                name = location[1]
+                if name not in vectors:
+                    vectors[name] = self._ds.variables[name].to_numpy()
+                for message in spec.values.errors(vectors[name]):
+                    failures.append(f"{spec.role} at {_describe(location)}: {message}")
+            if failures:
+                rejected.update(failures)
+            else:
+                survivors.append(branch)
+        if not survivors:
+            survivors.append(Match(self.path, MappingProxyType({}), tuple(sorted(rejected)), ()))
+        exports = tuple(RoleRef(spec.role) for spec in self._roles)
+        return replace(self, choice=summarize(tuple(survivors), exports), _checks=())
+
+    def project(self, *roles: str) -> "Report":
+        """Retain all requirements, asking for fewer public results."""
+        if not roles or not set(roles) <= {spec.role for spec in self._roles}:
+            raise ValueError("select one or more declared roles")
+        selected = tuple(spec for spec in self._roles if spec.role in roles)
+        choice = summarize(self.choice.branches, tuple(RoleRef(s.role) for s in selected))
+        return replace(self, choice=choice, _roles=selected)
+
+    def explain(self) -> str:
+        lines = [f"{self.path}  validation={self.validation}, resolution={self.resolution}"]
+        if self._checks:
+            lines.append("  unchecked coordinates: " + ", ".join(self.pending_coordinates))
+        for i, spec in enumerate(self._roles):
+            locs = sorted({_describe(row[i]) for row in self.choice.confirmed})
+            if locs:
+                evidence = ""
+                if isinstance(spec, Var) and isinstance(spec.source, FromAttr):
+                    evidence = " via attrs" + "".join(f"[{key!r}]" for key in spec.source.path)
+                lines.append(f"  {spec.role} -> " + " or ".join(locs) + evidence)
+        for branch in self.choice.branches:
+            lines.extend(f"  {msg}" for msg in (*branch.errors, *branch.pending))
+        return "\n".join(lines)
+
+    def bind(self) -> Bound:
+        """Only expose objects if all viable branches agree on the projection."""
+        if self.resolution != "unique":
+            raise ValueError(self.explain())
+        (locations,) = self.choice.confirmed
+        sources, values, dims, units, dtypes = {}, {}, {}, {}, {}
+        # A concrete array and its fixed pattern determine all its dimension bindings.
+        proof = next(b for b in self.choice.branches if b.status == "valid")
+        for spec, loc in zip(self._roles, locations, strict=True):
+            sources[spec.role] = loc
+            if isinstance(spec, Attr):
+                owner = self._ds if len(loc) == 2 else self._ds.variables[loc[1]]
+                values[spec.role] = owner.attrs[loc[-1]]
+            else:
+                values[spec.role] = self._ds[loc[1]]
+                if spec.dtype is not None and spec.dtype.binds:
+                    dtypes[spec.dtype.symbol] = values[spec.role].dtype
+                if spec.units is not None:
+                    units[spec.role] = spec.units.read(values[spec.role].attrs.get("units"))
+                dims.update({ref.key: proof.bindings[ref] for ref in spec.dims})
+        return Bound(
+            self.path,
+            MappingProxyType(sources),
+            MappingProxyType(dims),
+            MappingProxyType(values),
+            MappingProxyType(units),
+            MappingProxyType(dtypes),
+        )
+
+
+@dataclass(frozen=True)
+class Schema:
+    """One immutable set of required roles. Unmentioned fields are allowed."""
+
+    roles: tuple[Var | Attr, ...]
+    _families: tuple[tuple[str, str], ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        if not isinstance(self.roles, tuple) or not self.roles:
+            raise ValueError("expected a nonempty tuple of roles")
+        if len({s.role for s in self.roles}) != len(self.roles):
+            raise ValueError("duplicate role")
+        arrays = {s.role for s in self.roles if isinstance(s, Var)}
+        tables = {}
+        anchors = set()
+        types, type_anchors = {}, set()
+        for spec in self.roles:
+            if isinstance(spec, Attr):
+                _keys(spec.keys)
+                if spec.owner is not None and spec.owner not in arrays:
+                    raise ValueError(f"unknown attribute owner {spec.owner!r}")
+                if not isinstance(spec.allowed, tuple) or not all(
+                    isinstance(v, (str, int, float, bool)) for v in spec.allowed
+                ):
+                    raise ValueError("allowed values must be a tuple of scalar literals")
+            else:
+                if (dt := spec.dtype) is not None:
+                    if not isinstance(dt, DTypeRule):
+                        raise TypeError("expected a compiled dtype rule")
+                    if (
+                        spec.of is not None
+                        and isinstance(spec.of, ArrayLink)
+                        and spec.of.dtype is not None
+                    ):
+                        raise ValueError("choose either a local or a symbolic dtype rule")
+                    if types.setdefault(dt.symbol, dt.kinds) != dt.kinds:
+                        raise ValueError(f"conflicting dtype definitions for {dt.symbol!r}")
+                    if dt.binds:
+                        type_anchors.add(dt.symbol)
+                if (rule := spec.units) is not None:
+                    if not isinstance(rule, UnitRule):
+                        raise TypeError("expected a compiled unit rule")
+                    if tables.setdefault(rule.symbol, rule.table) != rule.table:
+                        raise ValueError(f"conflicting unit tables for {rule.symbol!r}")
+                    if rule.binds:
+                        anchors.add(rule.symbol)
+                if not isinstance(spec.dims, tuple):
+                    raise TypeError("expected tuple of dimension references")
+                if (
+                    isinstance(spec, Coord)
+                    and spec.values is not None
+                    and (not isinstance(spec.values, Values) or len(spec.dims) != 1)
+                ):
+                    raise ValueError("coordinate checks require Values and one axis")
+                if isinstance(spec.source, FromAttr):
+                    if not isinstance(spec.source.path, tuple):
+                        raise TypeError("expected tuple of literal attribute keys")
+                    _keys(spec.source.path)
+                elif spec.source is not None:
+                    _keys(spec.source)
+        data = {s.role: s for s in self.roles if isinstance(s, Var) and not isinstance(s, Coord)}
+        parents = {}
+        for child in self.roles:
+            if not isinstance(child, Var) or child.of is None:
+                continue
+            if not isinstance(child.of, ArrayLink) or isinstance(child, Coord):
+                raise TypeError("array links require a data variable and an ArrayLink")
+            parent = data.get(child.of.parent)
+            if parent is None:
+                raise ValueError(f"{child.role}: unknown parent array {child.of.parent!r}")
+            # Each lookup consumes the parent prefix up to the matching axis.
+            remaining = iter(parent.dims)
+            if any(dim not in remaining for dim in child.dims):
+                raise ValueError(f"{child.role}: expected an ordered subset of {parent.role} axes")
+            parents[child.role] = parent.role
+        object.__setattr__(self, "_families", tuple(sorted(family_roots(parents).items())))
+        if missing := types.keys() - type_anchors:
+            raise ValueError(f"missing direct dtype binding for {sorted(missing)}")
+        if missing := tables.keys() - anchors:
+            raise ValueError(f"missing concrete unit binding for {sorted(missing)}")
+        check_refs(tuple(s.field(s.role) for s in self.roles if isinstance(s, Var)))
+
+    def to_json(self) -> str:
+        """Export inert core declarations with shared dimensions defined once."""
+        from .codec import dumps
+
+        return dumps(self)
+
+    @staticmethod
+    def from_json(document: str) -> "Schema":
+        """Restore a compiled schema without importing its original authoring package."""
+        from .codec import loads
+
+        return loads(document)
+
+    def with_sources(self, **sources) -> "Schema":
+        """Specialize only physical selectors, retaining all shared constraints."""
+        unknown = sources.keys() - {s.role for s in self.roles if isinstance(s, Var)}
+        if unknown:
+            raise ValueError(f"unknown array roles: {sorted(unknown)}")
+        return Schema(
+            tuple(
+                replace(s, source=sources[s.role]) if s.role in sources else s for s in self.roles
+            )
+        )
+
+    def match(self, node: xr.Dataset | xr.DataTree) -> Report:
+        """Match the observed representation. A successful match never implies a cast."""
+        return self._search(node)
+
+    def plan(
+        self,
+        node: xr.Dataset | xr.DataTree,
+        *,
+        dtypes: Mapping[str, object] | None = None,
+        units: Mapping[str, str] | None = None,
+        casting: Literal["safe", "same_kind"] = "safe",
+    ) -> "ConversionPlan":
+        """Resolve explicit targets to one metadata-only plan, without reading array values."""
+        from .conversion import make_plan
+
+        return make_plan(self, node, dtypes=dtypes, units=units, casting=casting)
+
+    def _search(self, node, targets=None) -> Report:
+        """Use the same candidate search for strict and requested representations."""
+        path, ds = (node.path, node.to_dataset()) if isinstance(node, xr.DataTree) else ("/", node)
+        # Freeze the variable map and scalar attributes for subsequent projections.
+        ds = ds.copy(deep=False)
+        arrays = [s for s in self.roles if isinstance(s, Var)]
+        attrs = [s for s in self.roles if isinstance(s, Attr)]
+        exports = tuple(RoleRef(s.role) for s in self.roles)
+        options, errors, survivors = {}, set(), []
+        for s in arrays:
+            try:
+                options[s.role] = _names(ds, s)
+                if not options[s.role]:
+                    errors.add(f"{s.role}: no candidates")
+            except (ValueError, TypeError) as exc:
+                errors.add(str(exc))
+
+        by_role = {s.role: s for s in arrays}
+        families = dict(self._families)
+
+        def check_related(spec, name, locations):
+            # Check both directions because search order follows candidate counts.
+            root = families.get(spec.role)
+            if root is None:
+                return True
+            for role, loc in locations.items():
+                if families.get(role) != root:
+                    continue
+                if loc[1] == name:
+                    errors.add(
+                        f"{spec.role} and {role} require distinct variables, both selected {name!r}"
+                    )
+                    return False
+                other = by_role[role]
+                if spec.of and spec.of.parent == role:
+                    parent, child, a, b = other, spec, loc[1], name
+                elif other.of and other.of.parent == spec.role:
+                    parent, child, a, b = spec, other, name, loc[1]
+                else:
+                    continue
+                msg = child.of.check_dtype(dtype_at(parent, a), dtype_at(child, b))
+                if msg:
+                    errors.add(f"{child.role} ({b!r}) linked to {parent.role} ({a!r}): {msg}")
+                    return False
+            return True
+
+        def dtype_at(spec, name):
+            if targets is not None and spec.role in targets.dtypes:
+                return targets.dtypes[spec.role]
+            return ds.variables[name].dtype
+
+        def check_dtypes(locations):
+            # Collect direct observations first. T.real never chooses T.
+            anchors = {}
+            uses = []
+            for spec in arrays:
+                rule = spec.dtype
+                if rule is None:
+                    continue
+                loc = locations[spec.role]
+                site = f"{spec.role} at {_describe(loc)}"
+                observed = dtype_at(spec, loc[1])
+                if rule.binds:
+                    anchors.setdefault(rule.symbol, (site, observed))
+                uses.append((site, rule, observed))
+            for site, rule, observed in uses:
+                origin, reference = anchors[rule.symbol]
+                try:
+                    expected = rule.resolve(reference)
+                except ValueError as exc:
+                    errors.add(f"{site}: {exc}")
+                    return False
+                if observed != expected:
+                    errors.add(
+                        f"{site}: expected {rule.label} = {expected}, got {observed}, "
+                        f"with {rule.symbol} = {reference} at {origin}"
+                    )
+                    return False
+            return True
+
+        def check_units(locations):
+            # Each candidate has its own environment. A dimensional use may be
+            # visited before the array that binds the scale of a symbol.
+            anchors, uses = {}, []
+            for spec in arrays:
+                rule = spec.units
+                if rule is None:
+                    continue
+                loc = locations[spec.role]
+                where = f"{spec.role} at {_describe(loc)}"
+                try:
+                    observed = rule.read(ds.variables[loc[1]].attrs.get("units"))
+                    if targets is not None:
+                        observed = targets.units.get(spec.role, observed)
+                except ValueError as exc:
+                    errors.add(f"{where}: {exc}")
+                    return False
+                if rule.binds:
+                    anchors.setdefault(rule.symbol, (where, observed))
+                uses.append((where, rule, observed))
+            for where, rule, observed in uses:
+                origin, reference = anchors[rule.symbol]
+                try:
+                    rule.check(observed, reference)
+                except ValueError as exc:
+                    power = "" if rule.power == 1 else f"**{rule.power}"
+                    errors.add(
+                        f"{where} ({observed.spelling!r}): {exc} for {rule.symbol}{power} "
+                        f"bound by {origin} ({reference.spelling!r})"
+                    )
+                    return False
+            return True
+
+        def visit(jobs, fields, locations, result):
+            if not jobs:
+                if not check_dtypes(locations) or not check_units(locations):
+                    return
+                if targets is not None:
+                    try:
+                        targets.describe(arrays, ds, locations)
+                    except (ValueError, OverflowError) as exc:
+                        errors.add(str(exc))
+                        return
+                bindings = {**result.bindings, **{RoleRef(k): v for k, v in locations.items()}}
+                survivors.append(Match(path, MappingProxyType(bindings), (), result.pending))
+                return
+            spec, *rest = jobs
+            if isinstance(spec, Attr):
+                parent = locations[spec.owner] if spec.owner is not None else ()
+                owner = ds.variables[parent[1]] if parent else ds
+                for key in _keys(spec.keys):
+                    loc = (*parent, "attrs", key)
+                    value = owner.attrs.get(key)
+                    if not isinstance(value, (str, int, float, bool)):
+                        errors.add(f"{spec.role}: missing or incompatible {_describe(loc)}")
+                        continue
+                    if targets is not None and key == "units" and spec.owner in targets.units:
+                        value = targets.units[spec.owner].spelling
+                    if spec.allowed and value not in spec.allowed:
+                        errors.add(
+                            f"{spec.role}: {_describe(loc)} expected one of "
+                            f"{spec.allowed!r}, got {value!r}"
+                        )
+                        continue
+                    visit(rest, fields, {**locations, spec.role: loc}, result)
+                return
+
+            space = "coords" if isinstance(spec, Coord) else "data_vars"
+            for name in options[spec.role]:
+                trial = (*fields, spec.field(name))
+                evidence = match_node(ds, trial)
+                if evidence.errors:
+                    errors.update(f"{spec.role}: {msg}" for msg in evidence.errors)
+                    continue
+                if check_related(spec, name, locations):
+                    visit(rest, trial, {**locations, spec.role: (space, name)}, evidence)
+
+        if not errors:
+            jobs = [a for a in attrs if a.owner is None]
+            for s in sorted(arrays, key=lambda s: (len(options[s.role]), s.role)):
+                jobs.append(s)
+                jobs.extend(a for a in attrs if a.owner == s.role)
+            visit(jobs, (), {}, match_node(ds, ()))
+        checks = (
+            tuple(s for s in arrays if isinstance(s, Coord) and s.values is not None)
+            if survivors
+            else ()
+        )
+        if not survivors:
+            survivors.append(Match(path, MappingProxyType({}), tuple(sorted(errors)), ()))
+        return Report(path, summarize(tuple(survivors), exports), ds, self.roles, checks)

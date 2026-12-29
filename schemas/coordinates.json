@@ -1,0 +1,123 @@
+{
+  "dimensions": {
+    "frequency": {}
+  },
+  "dtype_variables": {
+    "F": {
+      "kinds": "f"
+    }
+  },
+  "format": "arraypact/v4",
+  "roles": [
+    {
+      "checks": {
+        "finite": true,
+        "order": "either",
+        "positive": true
+      },
+      "dims": [
+        "frequency"
+      ],
+      "dtype": {
+        "part": "self",
+        "symbol": "F"
+      },
+      "kind": "coord",
+      "kinds": "f",
+      "role": "frequency",
+      "source": "frequency",
+      "units": {
+        "mode": "same",
+        "power": 1,
+        "symbol": "H"
+      }
+    },
+    {
+      "allowed": [
+        "Hz",
+        "MHz"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.units"
+    },
+    {
+      "checks": {
+        "finite": true,
+        "order": "either"
+      },
+      "dims": [
+        "frequency"
+      ],
+      "dtype": {
+        "part": "self",
+        "symbol": "F"
+      },
+      "kind": "coord",
+      "kinds": "f",
+      "role": "velocity",
+      "source": "velocity",
+      "units": {
+        "mode": "same",
+        "power": 1,
+        "symbol": "S"
+      }
+    },
+    {
+      "allowed": [
+        "km/s",
+        "m/s"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "velocity",
+      "role": "velocity.units"
+    },
+    {
+      "allowed": [
+        "radio"
+      ],
+      "keys": "doppler_type",
+      "kind": "attr",
+      "owner": "velocity",
+      "role": "velocity.doppler_type"
+    }
+  ],
+  "unit_variables": {
+    "H": {
+      "units": {
+        "Hz": {
+          "dimension": {
+            "[time]": -1
+          },
+          "scale": "1"
+        },
+        "MHz": {
+          "dimension": {
+            "[time]": -1
+          },
+          "scale": "1E+6"
+        }
+      }
+    },
+    "S": {
+      "units": {
+        "km/s": {
+          "dimension": {
+            "[length]": 1,
+            "[time]": -1
+          },
+          "scale": "1E+3"
+        },
+        "m/s": {
+          "dimension": {
+            "[length]": 1,
+            "[time]": -1
+          },
+          "scale": "1"
+        }
+      }
+    }
+  }
+}

@@ -1,36 +1,50 @@
-# PROJECT_NAME -- design conventions
+# ArrayPact design conventions
 
-Read this before changing anything structural. Replace this paragraph with what
-a newcomer to *this* project has to know first: what it is for, and the one
-mistake it exists to make impossible.
+ArrayPact declares scientific array contracts for one xarray Dataset or
+DataTree node. The distribution and repository are named `arraypact`.
+The import is case-sensitive `ArrayPact`. The separate radio distribution
+is `arraypact-radio` and imports as `arraypact_radio`.
 
 Read the [organisation-wide agent conventions](https://github.com/shinobi-dosho/.github/blob/main/AGENTS.md)
-before starting work. It covers worktree isolation, cross-repository references,
-context management, verification and attribution. Explicit repository-specific
-rules here take precedence.
+before beginning work. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for verification
+and release workflows. Read [SECURITY.md](SECURITY.md) before changing metadata
+interpretation, JSON loading or conversion-plan replay.
 
 ## Core rule
 
-Describe any project-specific design rule here, including deliberate exclusions.
+Schema declarations compile into immutable data. Shared axes denote the
+same concrete dimension, including when candidate roles can bind in several
+ways. Matching inspects structure and metadata. Coordinate reads belong in
+`Report.check_coordinates()`. Changes to array representations require an
+explicitly applied conversion plan.
 
 ## Scope
 
-State what this project does **not** do, and where that work belongs instead.
-This section is load-bearing: it is what lets a reviewer reject a useful feature
-without arguing about whether it is useful.
+Matching covers one node per call. Conversion covers numeric dtype casts and
+multiplicative unit changes. Keep producer-specific assumptions and scientific
+operations such as calibration, reshaping, resampling and reference-frame
+transforms at the consumer boundary.
 
 ## Architecture
 
-Replace with the shape of the code: the entry points, the module that owns each
-concern, and the invariants that are easy to break by accident.
+- `declare.py` compiles Python declarations. `roles.py` and `matcher.py` resolve
+  candidate roles. `dtypes.py`, `units.py`, `relations.py` and `values.py` define
+  the rules used by authoring, matching and conversion.
+- `codec.py` stores inert compiled declarations. Keep lowercase `arraypact/`
+  wire tags and legacy `xrroles/` readers. Closed unit tables remain usable
+  without Pint. Exported schemas require no radio import.
+- `conversion.py` builds plans from current node metadata and validates replay by
+  rebuilding against the supplied node. Preserve lazy Dask payloads and return
+  a detached Dataset. Unchanged arrays can share their original storage.
+- `radio/` supplies domain-specific factories and selected consumer profiles
+  using the public core API. Keep the exact core version pin aligned with both
+  distribution versions.
 
-## Tests describe behaviour, not construction
+## Tests and docs
 
-Describe the project-specific test fixtures and behavioural contracts here.
-Follow the organisation baseline for regression tests.
-
-## Documentation verification
-
-Use absolute GitHub links to repository-root files in `CONTRIBUTING.md`,
-which is rendered by Sphinx. Check the warning-as-error docs build when
-changing those references.
+Test the bindings, diagnostics and scientific inputs a caller observes.
+Exercise coordinate reads independently from payload reads. Keep the tutorial
+scripts executable and regenerate tracked artifacts with
+`uv run python -m examples.export` when their declarations change.
+Use absolute GitHub links to root files in `CONTRIBUTING.md` and build Sphinx
+with `-W --keep-going`.

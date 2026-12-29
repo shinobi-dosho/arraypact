@@ -108,8 +108,6 @@ ipython_config.py
 #   ran locally instead of whatever PyPI published that morning; and the
 #   dependency audit (`.githooks/pre-commit`, the `audit` CI job) has an exact
 #   version set to check, so a finding names a version someone actually has.
-#   That matters more than usual here, because the FITS and WCS parsing is
-#   astropy's and wcslib's rather than ours -- see SECURITY.md.
 #   The cost is the usual one: resolution changes arrive as reviewable diffs
 #   from `uv lock --upgrade` instead of silently. Floors in pyproject.toml
 #   still define what a *downstream* install gets; the lock binds only this

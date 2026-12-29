@@ -1,0 +1,131 @@
+{
+  "dimensions": {
+    "antenna": {},
+    "correlation": {},
+    "direction": {},
+    "frequency": {},
+    "time": {}
+  },
+  "format": "arraypact/v3",
+  "roles": [
+    {
+      "checks": {
+        "finite": true,
+        "order": "increasing"
+      },
+      "dims": [
+        "time"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "time",
+      "source": "gain_time"
+    },
+    {
+      "checks": {
+        "finite": true,
+        "order": "either",
+        "positive": true
+      },
+      "dims": [
+        "frequency"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "frequency",
+      "source": "gain_freq"
+    },
+    {
+      "allowed": [
+        "Hz",
+        "kHz",
+        "MHz",
+        "GHz"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.units"
+    },
+    {
+      "checks": {
+        "unique": true
+      },
+      "dims": [
+        "antenna"
+      ],
+      "kind": "coord",
+      "kinds": "UT",
+      "role": "antenna",
+      "source": "antenna"
+    },
+    {
+      "checks": {
+        "unique": true
+      },
+      "dims": [
+        "direction"
+      ],
+      "kind": "coord",
+      "kinds": "iu",
+      "role": "direction",
+      "source": "direction"
+    },
+    {
+      "checks": {
+        "unique": true
+      },
+      "dims": [
+        "correlation"
+      ],
+      "kind": "coord",
+      "kinds": "UT",
+      "role": "correlation",
+      "source": "correlation"
+    },
+    {
+      "dims": [
+        "time",
+        "frequency",
+        "antenna",
+        "direction",
+        "correlation"
+      ],
+      "kind": "var",
+      "kinds": "c",
+      "role": "signal",
+      "source": "gains"
+    },
+    {
+      "dims": [
+        "time",
+        "frequency",
+        "antenna",
+        "direction"
+      ],
+      "kind": "var",
+      "kinds": "biu",
+      "of": {
+        "dtype": null,
+        "parent": "signal"
+      },
+      "role": "flag",
+      "source": "gain_flags"
+    },
+    {
+      "allowed": [],
+      "keys": "NAME",
+      "kind": "attr",
+      "owner": null,
+      "role": "term"
+    },
+    {
+      "allowed": [],
+      "keys": "TYPE",
+      "kind": "attr",
+      "owner": null,
+      "role": "kind"
+    }
+  ],
+  "unit_variables": {}
+}

@@ -1,0 +1,152 @@
+{
+  "dimensions": {
+    "baseline": {},
+    "frequency": {},
+    "polarization": {},
+    "time": {}
+  },
+  "format": "arraypact/v3",
+  "roles": [
+    {
+      "checks": {
+        "finite": true,
+        "order": "increasing"
+      },
+      "dims": [
+        "time"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "time",
+      "source": "time"
+    },
+    {
+      "allowed": [
+        "s"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "time",
+      "role": "time.units"
+    },
+    {
+      "checks": {
+        "unique": true
+      },
+      "dims": [
+        "baseline"
+      ],
+      "kind": "coord",
+      "kinds": "iu",
+      "role": "baseline",
+      "source": "baseline_id"
+    },
+    {
+      "checks": {
+        "finite": true,
+        "order": "either",
+        "positive": true
+      },
+      "dims": [
+        "frequency"
+      ],
+      "kind": "coord",
+      "kinds": "f",
+      "role": "frequency",
+      "source": "frequency"
+    },
+    {
+      "allowed": [
+        "Hz"
+      ],
+      "keys": "units",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.units"
+    },
+    {
+      "allowed": [
+        "TOPO"
+      ],
+      "keys": "observer",
+      "kind": "attr",
+      "owner": "frequency",
+      "role": "frequency.observer"
+    },
+    {
+      "checks": {
+        "unique": true
+      },
+      "dims": [
+        "polarization"
+      ],
+      "kind": "coord",
+      "kinds": "UT",
+      "role": "polarization",
+      "source": "polarization"
+    },
+    {
+      "dims": [
+        "time",
+        "baseline",
+        "frequency",
+        "polarization"
+      ],
+      "kind": "var",
+      "kinds": "c",
+      "role": "signal",
+      "source": {
+        "attr_path": [
+          "data_groups",
+          "base",
+          "correlated_data"
+        ]
+      }
+    },
+    {
+      "dims": [
+        "time",
+        "baseline",
+        "frequency",
+        "polarization"
+      ],
+      "kind": "var",
+      "kinds": "bu",
+      "of": {
+        "dtype": null,
+        "parent": "signal"
+      },
+      "role": "flag",
+      "source": {
+        "attr_path": [
+          "data_groups",
+          "base",
+          "flag"
+        ]
+      }
+    },
+    {
+      "dims": [
+        "time",
+        "baseline",
+        "frequency",
+        "polarization"
+      ],
+      "kind": "var",
+      "kinds": "f",
+      "of": {
+        "dtype": null,
+        "parent": "signal"
+      },
+      "role": "weight",
+      "source": {
+        "attr_path": [
+          "data_groups",
+          "base",
+          "weight"
+        ]
+      }
+    }
+  ],
+  "unit_variables": {}
+}
