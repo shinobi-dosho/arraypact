@@ -73,7 +73,13 @@ class Match:
 
     @property
     def status(self) -> str:
+        """Metadata status, independent of deferred coordinate predicates."""
         return "invalid" if self.errors else "incomplete" if self.pending else "valid"
+
+    @property
+    def proven(self) -> bool:
+        """Whether this candidate satisfies all its branch-specific requirements."""
+        return self.status == "valid" and not self.deferred
 
 
 def align(
@@ -185,21 +191,24 @@ def choose(
     return summarize(results, exports)
 
 
-def summarize(results: tuple[Match, ...], exports: tuple[Symbol, ...]) -> Choice:
-    """Compare complete alternatives on requested bindings only."""
+def summarize(
+    results: tuple[Match, ...], exports: tuple[Symbol, ...], *, require_coordinates: bool = False
+) -> Choice:
+    """Compare bindings, counting deferred alternatives as possible when checks are required."""
     confirmed, possible = set(), set()
     unresolved = False
     validation = "invalid"
     for result in results:
         if result.status == "invalid":
             continue
+        proven = result.proven if require_coordinates else result.status == "valid"
         if validation != "valid":
-            validation = result.status
+            validation = "valid" if proven else "incomplete"
         if any(key not in result.bindings for key in exports):
             unresolved = True
             continue
         values = tuple(result.bindings[key] for key in exports)
-        (confirmed if result.status == "valid" else possible).add(values)
+        (confirmed if proven else possible).add(values)
 
     if len(confirmed) > 1:
         resolution = "ambiguous"

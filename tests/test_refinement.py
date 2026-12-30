@@ -149,6 +149,42 @@ def test_check_only_surviving_hidden_coordinate_in_a_tree():
     assert report.pending_coordinates == ("raw",)
 
 
+@pytest.mark.parametrize(("a", "b", "pending"), [(28, 32, "RAW_B"), (32, 28, "RAW_A")])
+def test_deferred_alternative_only_blocks_bindings_it_can_change(a, b, pending):
+    reads = []
+    ds = node(reads, a, b)
+    schema = Grouped.refine(Eq(n, 28) | Increasing(r.raw))
+    report = schema.match(ds)
+    assert (report.validation, report.resolution) == ("valid", "incomplete")
+    with pytest.raises(ValueError, match="incomplete"):
+        report.bind()
+
+    projected = report.project("data")
+    assert (projected.validation, projected.resolution) == ("valid", "unique")
+    assert projected.pending_coordinates == ("raw",)
+    assert projected.bind()["data"].data is ds.DATA.data
+    with pytest.raises(ValueError, match="unique metadata match"):
+        schema.plan(ds)
+    assert reads == []
+
+    checked = report.check_coordinates()
+    assert reads == [pending]
+    assert checked.resolution == "ambiguous"
+    assert checked.project("data").bind()["data"].data is ds.DATA.data
+
+
+def test_deferred_alternative_cannot_hide_an_existing_ambiguity():
+    reads = []
+    ds = node(reads, 28, 32)
+    ds = ds.assign_coords(RAW_C=ds.RAW_A)
+    schema = Grouped.refine(Eq(n, 28) | Increasing(r.raw))
+    report = schema.with_sources(raw=("RAW_A", "RAW_B", "RAW_C")).match(ds)
+    assert (report.validation, report.resolution) == ("valid", "ambiguous")
+    assert report.project("raw").resolution == "ambiguous"
+    assert report.project("data").bind()["data"].data is ds.DATA.data
+    assert reads == []
+
+
 def test_alternatives_do_not_mix_sources_or_read_decided_checks():
     reads = []
     ds = node(reads, 28, 32, bad=("RAW_B",))
@@ -156,8 +192,13 @@ def test_alternatives_do_not_mix_sources_or_read_decided_checks():
     assert schema.match(ds).check_coordinates().bind()["raw"].name == "RAW_A"
     assert reads == ["RAW_B"]
     reads.clear()
-    either = Grouped.refine(Increasing(r.raw) | Decreasing(r.raw))
-    assert either.match(ds).check_coordinates().bind()["raw"].name == "RAW_A"
+    either = Grouped.refine(Increasing(r.raw) | Decreasing(r.raw)).match(ds)
+    projected = either.project("data")
+    assert (projected.validation, projected.resolution) == ("incomplete", "incomplete")
+    with pytest.raises(ValueError, match="unchecked coordinates"):
+        projected.bind()
+    assert reads == []
+    assert either.check_coordinates().bind()["raw"].name == "RAW_A"
     assert sorted(reads) == ["RAW_A", "RAW_B"]
     # A winning alternative can discharge an otherwise pending metadata test.
     unknown = node([], None, 28)

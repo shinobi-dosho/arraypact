@@ -6,6 +6,7 @@ Name selectors search just one namespace. Missing explicit references never trig
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from numbers import Integral
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
@@ -172,6 +173,14 @@ class Report:
 
     _checks: tuple[Coord, ...] = ()
 
+    @cached_property
+    def _proofs(self) -> Choice:
+        """Keep choice metadata-only for conversion. Each deferred predicate affects one branch."""
+        if not any(branch.deferred for branch in self.choice.branches):
+            return self.choice
+        exports = tuple(RoleRef(spec.role) for spec in self._roles)
+        return summarize(self.choice.branches, exports, require_coordinates=True)
+
     @property
     def pending_coordinates(self) -> tuple[str, ...]:
         """Coordinate roles awaiting a read, including obligations hidden by project()."""
@@ -183,11 +192,12 @@ class Report:
 
     @property
     def validation(self) -> str:
-        return "incomplete" if self.pending_coordinates else self.choice.validation
+        # Declared Values checks apply to every candidate.
+        return "incomplete" if self._checks else self._proofs.validation
 
     @property
     def resolution(self) -> str:
-        return "incomplete" if self.pending_coordinates else self.choice.resolution
+        return "incomplete" if self._checks else self._proofs.resolution
 
     def check_coordinates(self) -> "Report":
         """Read just the requested vectors. A rejected candidate cannot supply bindings."""
@@ -268,10 +278,10 @@ class Report:
         """Only expose objects if all viable branches agree on the projection."""
         if self.resolution != "unique":
             raise ValueError(self.explain())
-        (locations,) = self.choice.confirmed
+        (locations,) = self._proofs.confirmed
         sources, values, dims, units, dtypes, sizes = {}, {}, {}, {}, {}, {}
         # A concrete array and its fixed pattern determine all its dimension bindings.
-        proof = next(b for b in self.choice.branches if b.status == "valid")
+        proof = next(b for b in self.choice.branches if b.proven)
         for spec, loc in zip(self._roles, locations, strict=True):
             sources[spec.role] = loc
             if isinstance(spec, Attr):

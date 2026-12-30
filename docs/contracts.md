@@ -25,6 +25,13 @@ constraints.
    Inspect `explain()` when discovery leaves alternatives. `project()` limits
    the returned roles while retaining every obligation in the original schema.
 
+One fully checked candidate makes `report.validation` valid. Suppose a
+second candidate needs a coordinate read to confirm its frequency grid.
+If both select the same data variable, `report.project("data").bind()`
+can return that variable immediately. Resolving different grids still
+requires `check_coordinates()`. When every candidate needs a check,
+even a shared binding stays incomplete until one candidate passes.
+
 The bound view exposes read-only mappings of logical dimensions, physical
 sources, concrete unit spellings and symbolic dtype bindings. Its `sizes`
 mapping contains observed lengths of the selected fixed axes by dimension
