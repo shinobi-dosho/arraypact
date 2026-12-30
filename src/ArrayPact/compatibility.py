@@ -7,7 +7,7 @@ from ._domains import Choices, Sizes
 from .inference import bounds, propagate, size_rules, solve
 from .matcher import PackRef
 from .predicates import evaluate, leaves
-from .roles import Attr, Coord, FromAttr, _keys
+from .roles import Attr, Coord, FromAttr, _fixed_source, _keys
 
 
 @dataclass(frozen=True)
@@ -116,6 +116,18 @@ def compare(producer, consumer, mapping, budget):
     names = {name: mapping.get(name, name) for name in need}
     if len(set(names.values())) != len(names):
         raise ValueError("each mapped role needs a distinct producer role")
+
+    selected = {}
+    for role, root in producer._families:
+        source = _fixed_source(have[role])
+        if source is None:
+            continue
+        other = selected.setdefault((root, source), role)
+        if other != role:
+            return Compatibility(
+                "unknown",
+                f"producer roles {other} and {role} need distinct variables but share {source!r}",
+            )
 
     domains, required = size_rules(producer)
     if not solve(domains, required, (), budget).witnesses:

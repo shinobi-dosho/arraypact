@@ -11,12 +11,16 @@ from ArrayPact import (
     Axis,
     CeilDiv,
     Dim,
+    DimRef,
     DivisibleBy,
     Eq,
     ExactDiv,
+    FromAttr,
     OneOf,
     Refs,
+    Schema,
     SizeRef,
+    Var,
     dataset,
 )
 from ArrayPact._domains import Choices, Sizes
@@ -98,17 +102,34 @@ def test_sparse_alternatives_and_grounded_products_do_not_scan_a_huge_interval()
         OneOf(X, ())
 
 
-def test_aliasing_a_physical_array_keeps_axis_lengths_correlated():
+@pytest.mark.parametrize("source", ["DATA", FromAttr(("meta", "name"))])
+def test_aliasing_a_physical_array_keeps_axis_lengths_correlated(source):
     @dataset
     class Aliases:
         a = Dim()
         b = Dim()
-        x = Array((a,), source="DATA")
-        y = Array((b,), source="DATA")
+        x = Array((a,), source=source)
+        y = Array((b,), source=source)
 
     q = Refs(Aliases)
     assert Aliases.infer(q.b.size, given={q.a.size: 1000}).witnesses == ((1000,),)
     assert Aliases.feeds(Aliases.refine(Eq(q.a.size, q.b.size))).status == "guaranteed"
+    other = Aliases.with_sources(y=FromAttr(("meta", "other")))
+    p = Refs(other)
+    assert other.infer(p.b.size, given={p.a.size: 1000}).status == "multiple"
+
+
+def test_wide_projection_uses_the_state_budget_independently_of_python_stack_depth():
+    axes = tuple(DimRef(f"x{i}") for i in range(1200))
+    schema = Schema(tuple(Var(f"a{i}", (axis,)) for i, axis in enumerate(axes)))
+    refs = Refs(schema)
+    query = tuple(refs.dim(axis.key).size for axis in axes)
+    assert schema.infer(*query, budget=1).status == "unknown"
+    result = schema.infer(*query, budget=1500)
+    assert result.status == "multiple"
+    assert len(set(result.witnesses)) == 2 and all(
+        len(row) == len(axes) for row in result.witnesses
+    )
 
 
 def test_nonnegative_size_inputs_signed_arithmetic_and_exact_guards():

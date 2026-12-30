@@ -26,27 +26,30 @@ class Inference:
 
 def size_rules(schema):
     """Collect the numeric fragment, preserving shared lengths and coordinate cardinality."""
-    from .roles import Coord, Var
+    from .roles import Coord, Var, _fixed_source
 
     axes = {}
     shared = {}
     terms = []
-    directions = defaultdict(set)
+    directions = {}
+    by_source = defaultdict(set)
     for spec in schema.roles:
         if not isinstance(spec, Var):
             continue
-        source = spec.source
-        if isinstance(source, tuple) and len(source) == 1:
-            source = source[0]
+        source = _fixed_source(spec)
+        fixed_axes = not any(isinstance(d, PackRef) for d in spec.dims)
+        if isinstance(spec, Coord) and fixed_axes and len(spec.dims) == 1:
+            # Only proven aliases share order requirements. Sharing a dimension is insufficient.
+            directions[spec.role] = set() if source is None else by_source[source]
         for index, dim in enumerate(spec.dims):
             if not isinstance(dim, DimRef):
                 continue
             x = ("size", dim.key)
             axes[dim.key] = Sizes()
             if isinstance(dim.size, int):
-                terms.append(("eq", x, int(dim.size)))
+                terms.append(("eq", x, dim.size))
             anchors = [dim.name, dim.size if isinstance(dim.size, SizeRef) else None]
-            if isinstance(source, str) and not any(isinstance(d, PackRef) for d in spec.dims):
+            if source is not None and fixed_axes:
                 anchors.append((type(spec), source, index))
             for anchor in anchors:
                 if anchor is not None:
@@ -234,38 +237,17 @@ def solve(domains, terms, keys, budget, *, reject=()):
             name, values = options
             d = Choices(values)
             choices[name] = d if name not in choices else choices[name].intersect(d)
-    relevant = set(keys)
+    projected = set(keys)
+    relevant = projected.copy()
     for term in (*terms, *reject):
         relevant.update(name for _, name in leaves(term))
 
     def covered(d):
-        return len(answers) == 2 or (
-            answers
-            and all(
-                d[key].singleton() == value for key, value in zip(keys, answers[0], strict=True)
-            )
+        return answers and all(
+            d[key].singleton() == value for key, value in zip(keys, answers[0], strict=True)
         )
 
-    def visit(d):
-        nonlocal budget
-        if budget == 0:
-            raise TimeoutError
-        budget -= 1
-        try:
-            d = propagate(d, terms)
-        except Conflict:
-            return
-        if covered(d):
-            return
-        known = {name: values.singleton() for name, values in d.items()}
-        if reject and all(evaluate(t, known) is True for t in reject):
-            return
-        free = [key for key in relevant if known[key] is None]
-        if not free:
-            if all(evaluate(t, known) is True for t in terms):
-                answers.append(tuple(known[key] for key in keys))
-            return
-
+    def children(d, free):
         def priority(key):
             domain = d[key]
             width = (
@@ -273,7 +255,7 @@ def solve(domains, terms, keys, budget, *, reject=()):
                 if domain.hi is not None
                 else float("inf")
             )
-            return width, key not in keys, key
+            return width, key not in projected, key
 
         slot = min(free, key=priority)
         space = d[slot]
@@ -286,14 +268,34 @@ def solve(domains, terms, keys, budget, *, reject=()):
                 stop = min(stop, space.hi + 1)
             candidates = range(space.lo, stop, space.multiple)
         for value in candidates:
-            visit({**d, slot: Sizes(value, value)})
+            yield {**d, slot: Sizes(value, value)}
             if covered(d):
                 return
 
-    try:
-        visit(domains)
-    except TimeoutError:
-        return Inference("unknown", tuple(answers))
+    # Keep unvisited siblings lazy. Only visiting a state consumes budget.
+    stack = [iter((domains,))]
+    while stack and len(answers) < 2:
+        d = next(stack[-1], None)
+        if d is None:
+            stack.pop()
+            continue
+        if budget == 0:
+            return Inference("unknown", tuple(answers))
+        budget -= 1
+        try:
+            d = propagate(d, terms)
+        except Conflict:
+            continue
+        if covered(d):
+            continue
+        known = {name: values.singleton() for name, values in d.items()}
+        if reject and all(evaluate(t, known) is True for t in reject):
+            continue
+        free = [key for key in relevant if known[key] is None]
+        if free:
+            stack.append(children(d, free))
+        elif all(evaluate(t, known) is True for t in terms):
+            answers.append(tuple(known[key] for key in keys))
     return Inference(("impossible", "unique", "multiple")[len(answers)], tuple(answers))
 
 

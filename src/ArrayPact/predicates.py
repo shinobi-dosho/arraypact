@@ -351,6 +351,18 @@ def combine(op, a, b):
     return (op, a, b)
 
 
+def needs_length(outcome):
+    """Would a length still be missing if every remaining coordinate check passed?"""
+    if not isinstance(outcome, tuple):
+        return outcome is None
+    op, left, right = outcome
+    if op == "order":
+        return False
+    if op == "all":
+        return needs_length(left) or needs_length(right)
+    return needs_length(left) and needs_length(right)
+
+
 def evaluate(term, sizes, dtypes=None, units=None):
     """Return a concrete value, None for missing metadata, or a residual coordinate tree."""
     if type(term) is int:
@@ -366,7 +378,10 @@ def evaluate(term, sizes, dtypes=None, units=None):
     if op == "order":
         return term
     if op in ("all", "any"):
-        return combine(op, *(evaluate(arg, sizes, dtypes, units) for arg in args))
+        left = evaluate(args[0], sizes, dtypes, units)
+        if left is (op == "any"):
+            return left
+        return combine(op, left, evaluate(args[1], sizes, dtypes, units))
     # An undefined operation invalidates only the comparison that contains it.
     try:
         a = evaluate(args[0], sizes, dtypes, units)

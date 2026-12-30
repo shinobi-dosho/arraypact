@@ -8,13 +8,17 @@ import xarray as xr
 
 from ArrayPact import (
     Array,
+    ArrayOf,
     Axis,
     CeilDiv,
     Coord,
+    Decreasing,
+    Dim,
     DimRef,
     DivisibleBy,
     Eq,
     ExactDiv,
+    FromAttr,
     Increasing,
     Refs,
     Schema,
@@ -48,6 +52,49 @@ def test_directed_compatibility_and_disjoint_alternatives():
     assert wide.feeds(Spectrum.refine(CeilDiv(N, 8) >= 4)).status == "guaranteed"
     assert fit.feeds(wide, budget=0).status == "unknown"
     assert Spectrum.feeds(Spectrum.refine(Increasing(ref.channel))).status == "unknown"
+
+
+@pytest.mark.parametrize("length", [np.int64(4), np.uint64(4)])
+def test_integral_lengths_agree_across_matching_inference_and_compatibility(length):
+    @dataset
+    class Fixed:
+        x = Dim(size=length)
+        signal = Array((x,), source="DATA")
+
+    free = Schema((Var("signal", (DimRef("x"),), source="DATA"),))
+    short = free.refine(Eq(Refs(free).x.size, 2))
+    node = xr.Dataset({"DATA": ("chan", [1.0, 2.0])})
+    assert short.match(node).validation == "valid"
+    assert Fixed.match(node).validation == "invalid"
+    assert free.feeds(Fixed).status == "conditional"
+    assert short.feeds(Fixed).status == "disjoint"
+    assert Fixed.infer(Refs(Fixed).x.size).witnesses == ((4,),)
+    assert Schema.from_json(Fixed.to_json()) == Fixed
+
+
+@pytest.mark.parametrize("length", [True, np.bool_(False), 4.0, -1, np.int32(-2)])
+def test_invalid_fixed_lengths_are_rejected(length):
+    with pytest.raises(ValueError, match="nonnegative integer"):
+        DimRef("x", size=length)
+
+
+@pytest.mark.parametrize(
+    ("parent", "child"),
+    [("DATA", ("DATA", "DATA")), (FromAttr(("name",)), FromAttr(("name",)))],
+)
+def test_a_related_family_cannot_promise_colliding_sources(parent, child):
+    @dataset
+    class Related:
+        x = Dim()
+        data = Array((x,), source=parent)
+        aux = ArrayOf(data, source=child)
+
+    consumer = Schema((Var("data", (DimRef("x"),), source=parent),))
+    ds = xr.Dataset({"DATA": ("x", [1.0, 2.0])}, attrs={"name": "DATA"})
+    assert Related.match(ds).validation == "invalid"
+    result = Related.feeds(consumer)
+    assert result.status == "unknown" and "distinct" in result.reason
+    assert Related.with_sources(aux=("DATA", "AUX")).feeds(consumer).status == "guaranteed"
 
 
 def test_explicit_alignment_preserves_source_and_axis_identity():
@@ -119,8 +166,6 @@ def test_bounded_compatibility_matches_real_nodes():
 
 
 def test_opposite_orders_intersect_at_one_element():
-    from ArrayPact import Decreasing
-
     up = Spectrum.refine(Increasing(ref.channel))
     down = Spectrum.refine(Decreasing(ref.channel))
     assert up.refine(Eq(N, 1)).feeds(down).status == "guaranteed"
@@ -131,8 +176,22 @@ def test_opposite_orders_intersect_at_one_element():
         both.refine(N >= 2)
 
 
+def test_opposite_orders_on_aliased_coordinates_require_one_element():
+    @dataset
+    class Aliases:
+        up = Axis(source="nu", kinds="f", values=Values(order="increasing"))
+        down = Axis(source=("nu",), kinds="f")
+
+    q = Refs(Aliases)
+    both = Aliases.refine(Decreasing(q.down))
+    assert both.infer(q.up.size, q.down.size).witnesses == ((1, 1),)
+    assert both.feeds(both.refine(Eq(q.up.size, 1))).status == "guaranteed"
+    separate = both.with_sources(down="other")
+    assert separate.infer(Refs(separate).up.size).status == "multiple"
+
+
 def test_declared_projections_prove_typed_requirements():
-    from ArrayPact import Dim, DTypeVar, UnitVar
+    from ArrayPact import DTypeVar, UnitVar
 
     @dataset
     class Noise:

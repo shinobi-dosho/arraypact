@@ -12,7 +12,11 @@ def real_dtype(dtype: np.dtype) -> np.dtype:
     """The real component keeps its precision and byte order. No input values are read."""
     if dtype.kind not in ("c", "f"):
         raise ValueError(f"real component requires a floating or complex parent, got {dtype}")
-    return np.empty(0, dtype=dtype).real.dtype
+    try:
+        return np.empty(0, dtype=dtype).real.dtype
+    except TypeError as exc:
+        # Extension dtypes can advertise a floating kind without a NumPy representation.
+        raise ValueError(f"unsupported real component dtype {dtype}") from exc
 
 
 def _check(name, kinds):

@@ -25,6 +25,13 @@ class DimRef:
     name: str | None = None
     size: int | SizeRef | None = None
 
+    def __post_init__(self):
+        if self.size is None or isinstance(self.size, SizeRef):
+            return
+        if isinstance(self.size, bool) or not isinstance(self.size, Integral) or self.size < 0:
+            raise ValueError("expected a nonnegative integer dimension size")
+        object.__setattr__(self, "size", int(self.size))
+
 
 @dataclass(frozen=True)
 class PackRef:

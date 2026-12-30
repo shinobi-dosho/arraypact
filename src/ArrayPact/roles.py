@@ -27,7 +27,17 @@ from .matcher import (
     match_node,
     summarize,
 )
-from .predicates import Expr, Refs, combine, conjunction, describe, evaluate, leaves, sort
+from .predicates import (
+    Expr,
+    Refs,
+    combine,
+    conjunction,
+    describe,
+    evaluate,
+    leaves,
+    needs_length,
+    sort,
+)
 from .relations import ArrayLink, family_roots
 from .units import Unit, UnitRule
 from .values import Values
@@ -94,6 +104,15 @@ def _keys(value: str | tuple[str, ...]) -> tuple[str, ...]:
     if not isinstance(value, tuple) or not value or not all(isinstance(k, str) for k in value):
         raise ValueError("expected a literal key or nonempty tuple of keys")
     return tuple(sorted(set(value)))
+
+
+def _fixed_source(spec: Var) -> str | FromAttr | None:
+    """Return a literal name or attribute path that uniquely selects a source, if known."""
+    source = spec.source
+    if isinstance(source, tuple):
+        names = _keys(source)
+        return names[0] if len(names) == 1 else None
+    return source
 
 
 def _describe(loc: Location) -> str:
@@ -211,7 +230,7 @@ class Report:
                 result = resolve(term, messages)
                 if result is False:
                     failures.extend(messages)
-                elif result is None:
+                elif result is None and not needs_length(term):
                     pending.append("unresolved size in coordinate alternative")
             if failures:
                 rejected.update(failures)
@@ -604,9 +623,9 @@ class Schema:
                         f"{path} failed {describe(term)} for {sources} ({', '.join(details)})"
                     )
                     return None
-                if outcome is None:
+                if needs_length(outcome):
                     pending = (*pending, f"{path} unknown length for {describe(term)}")
-                elif isinstance(outcome, tuple):
+                if isinstance(outcome, tuple):
                     deferred.append(outcome)
             if pending:
                 # An inferred length may rule out a branch. It cannot discharge a missing read.

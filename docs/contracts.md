@@ -5,9 +5,10 @@
 The `@dataset` decorator compiles a class namespace into a frozen `Schema`.
 Each `Dim` or `Axis` instance has a fresh identity. Refer to the same instance
 from all roles that share the axis. Use `Dim(name="time", size=32)` when a
-concrete name or length is part of the contract. An `Axis` adds a coordinate
-requirement and can also carry `Values` checks. `Axis.on(dim)` attaches an
-auxiliary coordinate to a dimension already declared in the class.
+concrete name or length is part of the contract. Fixed lengths accept
+nonnegative Python and NumPy integers, excluding booleans. An `Axis` adds a
+coordinate requirement and can also carry `Values` checks. `Axis.on(dim)`
+attaches an auxiliary coordinate to a dimension already declared in the class.
 
 A data role's `source` can be a physical name, a tuple of allowed names, or a
 `FromAttr` path to a name in the dataset's attributes. A role with no source
@@ -90,6 +91,7 @@ expression cannot be used as a Python truth value. Integer arithmetic uses
 exact addition, subtraction and multiplication, including signed intermediate
 results. All divisors are positive integer literals. An inexact `ExactDiv`
 fails the comparison containing it, even inside a product with zero.
+The same rule applies when a dtype has no NumPy real component.
 Other alternatives can still succeed.
 
 Unit operands need a unit declaration. The original vocabulary, dimension
@@ -109,8 +111,13 @@ there is no solution. `unknown` preserves uncertainty when the search budget
 is exhausted, even if one solution has been found.
 
 Propagation uses shared dimensions and sizes, declared lengths, coordinate
-cardinalities and integer predicates. A disjunction involving metadata or
-coordinate values stays with the matcher. Inference does not check the
+cardinalities and integer predicates. For fixed-rank arrays, roles that
+select the same array by name or by the same `FromAttr` path share lengths
+at corresponding positions. If two roles require opposite strict orders on
+the same coordinate, only a single element can satisfy both.
+
+A disjunction involving metadata or coordinate values stays with the
+matcher. Inference does not check the
 existence of the physical roles, their values or the contents of a grid.
 An inferred length can reject incompatible metadata. A required length
 that Dask has yet to determine remains pending.
@@ -131,7 +138,9 @@ promise unique discovery on the actual node.
 Both methods operate without a dataset. They use bounds, divisibility,
 finite choices and a bounded search (default 256 states per search).
 Compatibility can return `unknown` for dynamic selectors, variadic axes,
-unmapped requirements or differing metadata relations. Always match
+unmapped requirements or differing metadata relations. It also reports
+`unknown` when two members of an `ArrayOf` family are pinned to the same
+source, since no producer can satisfy that selection. Always match
 unverified input data before using it.
 
 ## Conversion plans
@@ -141,7 +150,10 @@ one metadata interpretation and keeps strict requirements for untargeted
 symbols. It records the source names, shape, axes, observed and target
 representations, and scale factors. `plan.steps` lists the changes.
 `plan.pending_coordinates` lists checks deferred until the consumer reads
-coordinate values.
+coordinate values. If `n` is unknown, `(n >= 4) & Increasing(r.frequency)`
+blocks planning because the length is required even if the coordinate passes.
+With `(n >= 4) | Increasing(r.frequency)`, the coordinate alone can satisfy
+the requirement and planning can proceed with that check pending.
 
 The default cast requires a NumPy safe cast within the same dtype kind.
 `casting="same_kind"` opts into narrowing within a kind and marks narrowing

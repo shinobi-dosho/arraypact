@@ -5,6 +5,7 @@ import json
 import dask
 import dask.array as da
 import numpy as np
+import pandas as pd
 import pytest
 import xarray as xr
 from arraypact_radio import Frequency
@@ -164,6 +165,66 @@ def test_alternatives_do_not_mix_sources_or_read_decided_checks():
     q = Refs(choice)
     check = choice.refine((q.raw.size >= 4) | Increasing(q.averaged))
     assert check.match(unknown).check_coordinates().resolution == "unique"
+
+
+def test_plans_require_lengths_that_coordinate_checks_cannot_discharge():
+    @dataset
+    class Samples:
+        T = DTypeVar("T", kinds="f")
+        raw = Dim()
+        freq = Axis(kinds="f", source="freq")
+        signal = Array((raw,), source="DATA", dtype=T)
+
+    x = da.arange(6, chunks=3, dtype=np.float32)
+    coords = {"freq": ("ch", np.arange(4.0))}
+    ds = xr.Dataset({"DATA": ("x", x[x < 2])}, coords=coords)
+    known = xr.Dataset({"DATA": ("x", x)}, coords=coords)
+    q = Refs(Samples)
+    enough, ordered = q.raw.size >= 4, Increasing(q.freq)
+    required = Samples.refine((enough & ordered) | Eq(q.freq.size, 0))
+    optional = Samples.refine(enough | ordered)
+    targets = {"T": "float64"}
+    tasks = []
+    with Callback(pretask=lambda key, *_: tasks.append(key)):
+        plan = required.plan(known, dtypes=targets)
+        with pytest.raises(ValueError, match="unknown length"):
+            required.plan(ds, dtypes=targets)
+        with pytest.raises(ValueError, match="unknown length"):
+            ConversionPlan.from_json(plan.to_json(), ds)
+        with pytest.raises(ValueError, match="unknown length"):
+            plan.apply(ds)
+        allowed = optional.plan(ds, dtypes=targets)
+        assert allowed.pending_coordinates == ("freq",)
+        out = allowed.apply(ds)
+    assert tasks == [] and out.DATA.dtype == np.float64
+    assert required.match(ds).check_coordinates().validation == "incomplete"
+    assert optional.match(out).check_coordinates().validation == "valid"
+    reversed_ds = ds.isel(ch=slice(None, None, -1))
+    assert required.match(reversed_ds).check_coordinates().validation == "invalid"
+    assert optional.match(reversed_ds).check_coordinates().validation == "incomplete"
+
+
+def test_unsupported_real_projection_only_fails_its_comparison(monkeypatch):
+    @dataset
+    class Pair:
+        x = Dim()
+        a = Array((x,), kinds="f", source="A")
+        b = Array((x,), kinds="f", source="B")
+
+    ds = xr.Dataset({"A": ("x", pd.array([1.0, 2.0], dtype="Float64")), "B": ("x", np.ones(2))})
+    q = Refs(Pair)
+    rule = Eq(q.a.dtype.real, q.b.dtype)
+    assert Pair.match(ds).validation == "valid"
+    assert Pair.refine(rule).match(ds).validation == "invalid"
+    assert Pair.refine(rule | Eq(q.x.size, 2)).match(ds).validation == "valid"
+
+    def unexpected(dtype):
+        pytest.fail(f"unnecessary projection of {dtype}")
+
+    monkeypatch.setattr("ArrayPact.predicates.real_dtype", unexpected)
+    assert Pair.refine(Eq(q.x.size, 2) | rule).match(ds).validation == "valid"
+    nested = (Eq(q.x.size, 3) & rule) | Eq(q.x.size, 2)
+    assert Pair.refine(nested).match(ds).validation == "valid"
 
 
 def test_exact_division_keeps_its_guard_local():
