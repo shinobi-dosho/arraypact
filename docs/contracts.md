@@ -25,7 +25,9 @@ constraints.
    the returned roles while retaining every obligation in the original schema.
 
 The bound view exposes read-only mappings of logical dimensions, physical
-sources, concrete unit spellings and symbolic dtype bindings. Access a role by
+sources, concrete unit spellings and symbolic dtype bindings. Its `sizes`
+mapping contains observed lengths of the selected fixed axes by dimension
+key and any shared `SizeRef` key. Access a role by
 subscript to obtain its xarray array or scalar attribute. Bound arrays may
 share storage with the original node. Run a fresh match after editing the data.
 
@@ -56,6 +58,81 @@ treats angle as a separate dimension. Set `allowed=(...)` on a unit variable
 to serialize a closed table of spellings, dimensions and scales. Include each
 allowed spelling for powers as well as the base units. Compiling the table
 uses Pint. Reading the exported table only needs the core package.
+
+## Refinement and symbolic expressions
+
+`r = Refs(schema)` gives a local view of logical names. Use `r.signal.dtype`,
+`r.frequency.size` or `r.dim("channel").size`. A role's size is defined for
+one fixed axis. Use `r.role(name)` for names that collide with methods.
+Use the same view for both operands of an expression. New schemas loaded
+from JSON have independent scopes.
+
+`schema.refine(*predicates)` returns a frozen schema with every new predicate
+required on the **same candidate** as the original declarations. The original
+schema stays unchanged. The compiler rejects type errors and size conflicts
+it can prove. More involved contradictions can remain for inference or matching.
+
+| Requirement | Example |
+| --- | --- |
+| Half-open interval | `(n >= 4) & (n < 64)` |
+| Alternative shapes | `Eq(n, 1) \| ((n >= 64) & DivisibleBy(n, 8))` |
+| Finite lengths | `OneOf(n, (1, 2, 4))` |
+| Retain, discard or forbid a short group | `CeilDiv(n, 8)`, `n // 8`, `ExactDiv(n, 8)` |
+| Rectangular row count | `Eq(rows, times * baselines)` |
+| Dtype projection | `Eq(r.sigma.dtype, r.signal.dtype.real)` |
+| Inverse variance unit | `Eq(r.weight.unit, r.signal.unit ** -2)` |
+| Scale-independent units | `Eq(r.a.unit.dimension, r.b.unit.dimension)` |
+| Strict coordinate order | `Increasing(r.frequency)` or `Decreasing(r.frequency)` |
+
+Python equality compares expression structure. Use `Eq` to build a predicate
+and parenthesize comparisons before combining them with `&` or `|`. An
+expression cannot be used as a Python truth value. Integer arithmetic uses
+exact addition, subtraction and multiplication, including signed intermediate
+results. All divisors are positive integer literals. An inexact `ExactDiv`
+fails the comparison containing it, even inside a product with zero.
+Other alternatives can still succeed.
+
+Unit operands need a unit declaration. The original vocabulary, dimension
+and scale rules apply. Ordering needs a one-dimensional coordinate with
+declared real numeric kinds. Only `check_coordinates()` reads its values.
+Projection retains hidden obligations. Conversion plans evaluate constraints
+on the requested representation and keep coordinate checks pending.
+
+### Inference and compatibility
+
+The [channel example](tutorials/refinement.md) uses
+`schema.infer(n, given={edges: 5})`. The result projects the integer
+constraints onto the requested axis lengths. `witnesses` contains at most
+two distinct tuples in argument order. `unique` means all solutions agree on
+that tuple, `multiple` means two solutions disagree, and `impossible` means
+there is no solution. `unknown` preserves uncertainty when the search budget
+is exhausted, even if one solution has been found.
+
+Propagation uses shared dimensions and sizes, declared lengths, coordinate
+cardinalities and integer predicates. A disjunction involving metadata or
+coordinate values stays with the matcher. Inference does not check the
+existence of the physical roles, their values or the contents of a grid.
+An inferred length can reject incompatible metadata. A required length
+that Dask has yet to determine remains pending.
+
+`producer.feeds(consumer)` checks directed acceptance at corresponding
+locations. Roles correspond by logical name unless overridden with
+`roles={"consumer_name": "producer_name"}`. This mapping preserves physical
+selectors. The check assumes the producer's guarantees hold and does not
+promise unique discovery on the actual node.
+
+| Status | Meaning |
+| --- | --- |
+| `guaranteed` | The aligned requirements follow from the producer. |
+| `disjoint` | A required property conflicts with the producer. |
+| `conditional` | The aligned size constraints admit both passing and failing assignments. |
+| `unknown` | The supported proofs cannot settle acceptance. Inspect `reason`. |
+
+Both methods operate without a dataset. They use bounds, divisibility,
+finite choices and a bounded search (default 256 states per search).
+Compatibility can return `unknown` for dynamic selectors, variadic axes,
+unmapped requirements or differing metadata relations. Always match
+unverified input data before using it.
 
 ## Conversion plans
 
@@ -90,8 +167,10 @@ Compound and custom indexes need conversion outside ArrayPact.
 
 `Schema.to_json()` writes declarations as data and `Schema.from_json()` reads
 them without the original authoring module. Wire tags are lowercase
-`arraypact/v1` through `arraypact/v4`, covering structural rules, unit
-variables, related arrays and symbolic dtypes. Plans use `arraypact/plan/v1`.
+`arraypact/v1` through `arraypact/v4` for structural rules, unit variables,
+related arrays and symbolic dtypes. Schemas with predicates use
+`arraypact/v5`. Loading rechecks the inert operation tags, operand types
+and local references. Plans use `arraypact/plan/v1`.
 The reader also accepts the corresponding supported legacy `xrroles/` tags.
 Older documents retain the constraints they originally encoded.
 

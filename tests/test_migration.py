@@ -44,7 +44,7 @@ def test_legacy_plan_replay_and_revalidation():
         ConversionPlan.from_json(json.dumps(doc), ds)
 
 
-@pytest.mark.parametrize("tag", ["xrroles/v5", "xrroles/plan/v1", "arraypact/v5", "other/v4"])
+@pytest.mark.parametrize("tag", ["xrroles/v5", "xrroles/plan/v1", "arraypact/v6", "other/v4"])
 def test_unknown_formats_still_fail(tag):
     doc = json.loads(Calibrated.to_json())
     doc["format"] = tag

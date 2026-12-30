@@ -47,6 +47,7 @@ assert Samples.match(wrong).validation == "invalid"
 ## Tutorials
 
 - [Bind symbolic axes](docs/tutorials/axes.md) and diagnose a same-sized axis mismatch ([script](examples/quickstart.py)).
+- [Infer channel counts](docs/tutorials/refinement.md), refine a schema and check producer compatibility ([script](examples/tutorial_refinement.py)).
 - [Declare related arrays](docs/tutorials/related.md) with per-sample flags and uncertainty shared across channels ([script](examples/tutorial_related.py)).
 - [Plan and replay a conversion](docs/tutorials/conversion.md) with shared dtypes, unit scaling, and JSON ([script](examples/tutorial_conversion.py)).
 - [Check signed velocities](docs/tutorials/velocity.md) on the frequency axis of a DataTree node ([script](examples/tutorial_velocity.py)).

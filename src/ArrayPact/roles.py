@@ -6,6 +6,7 @@ Name selectors search just one namespace. Missing explicit references never trig
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from numbers import Integral
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
@@ -13,21 +14,26 @@ import numpy as np
 import xarray as xr
 
 from .dtypes import DTypeRule
+from .inference import Conflict, Inference, infer, propagate, size_rules
 from .matcher import (
     Choice,
+    DimRef,
     Field,
     Match,
     Pattern,
     RoleRef,
+    SizeRef,
     check_refs,
     match_node,
     summarize,
 )
+from .predicates import Expr, Refs, combine, conjunction, describe, evaluate, leaves, sort
 from .relations import ArrayLink, family_roots
 from .units import Unit, UnitRule
 from .values import Values
 
 if TYPE_CHECKING:
+    from .compatibility import Compatibility
     from .conversion import ConversionPlan
 
 Scalar = str | int | float | bool
@@ -128,6 +134,7 @@ class Bound:
     units: Mapping[str, Unit] = field(default_factory=lambda: MappingProxyType({}))
 
     dtypes: Mapping[str, np.dtype] = field(default_factory=lambda: MappingProxyType({}))
+    sizes: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
 
     def unit_factor(self, source: str, target: str) -> float:
         """Multiply a source value by this factor to express it in the target role's units."""
@@ -149,36 +156,67 @@ class Report:
     @property
     def pending_coordinates(self) -> tuple[str, ...]:
         """Coordinate roles awaiting a read, including obligations hidden by project()."""
-        return tuple(s.role for s in self._checks)
+        roles = dict.fromkeys(s.role for s in self._checks)
+        for branch in self.choice.branches:
+            for term in branch.deferred:
+                roles.update(dict.fromkeys(leaf[1] for leaf in leaves(term)))
+        return tuple(roles)
 
     @property
     def validation(self) -> str:
-        return "incomplete" if self._checks else self.choice.validation
+        return "incomplete" if self.pending_coordinates else self.choice.validation
 
     @property
     def resolution(self) -> str:
-        return "incomplete" if self._checks else self.choice.resolution
+        return "incomplete" if self.pending_coordinates else self.choice.resolution
 
     def check_coordinates(self) -> "Report":
         """Read just the requested vectors. A rejected candidate cannot supply bindings."""
-        if not self._checks:
+        if not self.pending_coordinates:
             return self
         vectors = {}
         survivors = []
         rejected = set()
         for branch in self.choice.branches:
             failures = []
-            for spec in self._checks:
-                location = branch.bindings[RoleRef(spec.role)]
+            pending = list(branch.pending)
+
+            def check(role, values):
+                location = branch.bindings[RoleRef(role)]
                 name = location[1]
                 if name not in vectors:
                     vectors[name] = self._ds.variables[name].to_numpy()
-                for message in spec.values.errors(vectors[name]):
-                    failures.append(f"{spec.role} at {_describe(location)}: {message}")
+                return [
+                    f"{role} at {_describe(location)}: {msg}"
+                    for msg in values.errors(vectors[name])
+                ]
+
+            def resolve(term, messages):
+                if term is None:
+                    return None
+                op, a, b = term
+                if op == "order":
+                    problems = check(a, Values(order=b))
+                    messages.extend(problems)
+                    return not problems
+                left = resolve(a, messages)
+                if left is (op == "any"):
+                    return left
+                return combine(op, left, resolve(b, messages))
+
+            for spec in self._checks:
+                failures.extend(check(spec.role, spec.values))
+            for term in branch.deferred:
+                messages = []
+                result = resolve(term, messages)
+                if result is False:
+                    failures.extend(messages)
+                elif result is None:
+                    pending.append("unresolved size in coordinate alternative")
             if failures:
                 rejected.update(failures)
             else:
-                survivors.append(branch)
+                survivors.append(replace(branch, pending=tuple(pending), deferred=()))
         if not survivors:
             survivors.append(Match(self.path, MappingProxyType({}), tuple(sorted(rejected)), ()))
         exports = tuple(RoleRef(spec.role) for spec in self._roles)
@@ -194,7 +232,7 @@ class Report:
 
     def explain(self) -> str:
         lines = [f"{self.path}  validation={self.validation}, resolution={self.resolution}"]
-        if self._checks:
+        if self.pending_coordinates:
             lines.append("  unchecked coordinates: " + ", ".join(self.pending_coordinates))
         for i, spec in enumerate(self._roles):
             locs = sorted({_describe(row[i]) for row in self.choice.confirmed})
@@ -212,7 +250,7 @@ class Report:
         if self.resolution != "unique":
             raise ValueError(self.explain())
         (locations,) = self.choice.confirmed
-        sources, values, dims, units, dtypes = {}, {}, {}, {}, {}
+        sources, values, dims, units, dtypes, sizes = {}, {}, {}, {}, {}, {}
         # A concrete array and its fixed pattern determine all its dimension bindings.
         proof = next(b for b in self.choice.branches if b.status == "valid")
         for spec, loc in zip(self._roles, locations, strict=True):
@@ -227,6 +265,13 @@ class Report:
                 if spec.units is not None:
                     units[spec.role] = spec.units.read(values[spec.role].attrs.get("units"))
                 dims.update({ref.key: proof.bindings[ref] for ref in spec.dims})
+                for ref in spec.dims:
+                    if isinstance(ref, DimRef):
+                        length = self._ds.sizes[dims[ref.key]]
+                        if isinstance(length, Integral):
+                            sizes[ref.key] = int(length)
+                            if isinstance(ref.size, SizeRef):
+                                sizes[ref.size.key] = int(length)
         return Bound(
             self.path,
             MappingProxyType(sources),
@@ -234,6 +279,7 @@ class Report:
             MappingProxyType(values),
             MappingProxyType(units),
             MappingProxyType(dtypes),
+            MappingProxyType(sizes),
         )
 
 
@@ -242,6 +288,8 @@ class Schema:
     """One immutable set of required roles. Unmentioned fields are allowed."""
 
     roles: tuple[Var | Attr, ...]
+    constraints: tuple[tuple, ...] = ()
+    _scope: object = field(default_factory=object, compare=False, repr=False, kw_only=True)
     _families: tuple[tuple[str, str], ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
@@ -318,12 +366,63 @@ class Schema:
         if missing := tables.keys() - anchors:
             raise ValueError(f"missing concrete unit binding for {sorted(missing)}")
         check_refs(tuple(s.field(s.role) for s in self.roles if isinstance(s, Var)))
+        if type(self.constraints) is not tuple:
+            raise TypeError("expected an immutable tuple of predicates")
+        if self.constraints:
+            refs = Refs(self)
+            if any(sort(refs, term) != "predicate" for term in self.constraints):
+                raise TypeError("expected a predicate at the root of each constraint")
+            terms = tuple(dict.fromkeys(conjunction(self.constraints)))
+            object.__setattr__(self, "constraints", terms)
+            propagate(*size_rules(self))
+
+    def refine(self, *predicates: Expr) -> "Schema":
+        """Add requirements on the same selected roles, preserving the original schema."""
+        terms = list(self.constraints)
+        for predicate in predicates:
+            if not isinstance(predicate, Expr) or predicate.sort != "predicate":
+                raise TypeError("refine expects predicates")
+            if predicate.scope.schema._scope is not self._scope:
+                raise ValueError("predicate belongs to a different schema")
+            if predicate.tree not in terms:
+                terms.append(predicate.tree)
+        return replace(self, constraints=tuple(terms))
+
+    def infer(
+        self,
+        *sizes: Expr,
+        given: Mapping[Expr, int] | None = None,
+        budget: int = 256,
+    ) -> Inference:
+        """Query the size constraints without opening data.
+
+        Project onto the given axis lengths. The result concerns the integer
+        fragment only. Metadata, source selection and coordinate checks still
+        require a match. The budget counts search states.
+        """
+        return infer(self, sizes, {} if given is None else given, budget)
 
     def to_json(self) -> str:
         """Export inert core declarations with shared dimensions defined once."""
         from .codec import dumps
 
         return dumps(self)
+
+    def feeds(
+        self,
+        consumer: "Schema",
+        *,
+        roles: Mapping[str, str] | None = None,
+        budget: int = 256,
+    ) -> "Compatibility":
+        """Check directed acceptance with an optional consumer-to-producer role mapping.
+
+        The result concerns the same selected locations. It neither binds a node
+        nor guarantees that discovery will yield just one assignment.
+        """
+        from .compatibility import compare
+
+        return compare(self, consumer, {} if roles is None else roles, budget)
 
     @staticmethod
     def from_json(document: str) -> "Schema":
@@ -337,10 +436,11 @@ class Schema:
         unknown = sources.keys() - {s.role for s in self.roles if isinstance(s, Var)}
         if unknown:
             raise ValueError(f"unknown array roles: {sorted(unknown)}")
-        return Schema(
-            tuple(
+        return replace(
+            self,
+            roles=tuple(
                 replace(s, source=sources[s.role]) if s.role in sources else s for s in self.roles
-            )
+            ),
         )
 
     def match(self, node: xr.Dataset | xr.DataTree) -> Report:
@@ -444,6 +544,7 @@ class Schema:
             # Each candidate has its own environment. A dimensional use may be
             # visited before the array that binds the scale of a symbol.
             anchors, uses = {}, []
+            observed_units = {}
             for spec in arrays:
                 rule = spec.units
                 if rule is None:
@@ -459,6 +560,7 @@ class Schema:
                     return False
                 if rule.binds:
                     anchors.setdefault(rule.symbol, (where, observed))
+                observed_units[spec.role] = observed
                 uses.append((where, rule, observed))
             for where, rule, observed in uses:
                 origin, reference = anchors[rule.symbol]
@@ -471,11 +573,55 @@ class Schema:
                         f"bound by {origin} ({reference.spelling!r})"
                     )
                     return False
-            return True
+            return observed_units
+
+        def constrain(bindings, locations, pending, units):
+            sizes = {}
+            dtypes = {}
+            for spec in arrays:
+                name = locations[spec.role][1]
+                dtypes[spec.role] = dtype_at(spec, name)
+                for dim in spec.dims:
+                    if isinstance(dim, DimRef):
+                        n = ds.sizes[bindings[dim]]
+                        if isinstance(n, Integral):
+                            sizes[dim.key] = int(n)
+            deferred = []
+            for term in self.constraints:
+                outcome = evaluate(term, sizes, dtypes, units)
+                if outcome is False:
+                    details = []
+                    for op, name, *_ in dict.fromkeys(leaves(term)):
+                        if op == "size":
+                            details.append(f"{name}.size={sizes.get(name, 'unknown')}")
+                        elif op in ("dtype", "unit"):
+                            actual = dtypes[name] if op == "dtype" else units[name].spelling
+                            details.append(f"{_describe(locations[name])}.{op}={actual}")
+                    sources = ", ".join(
+                        f"{k}={v[1]!r}" for k, v in locations.items() if k in dtypes
+                    )
+                    errors.add(
+                        f"{path} failed {describe(term)} for {sources} ({', '.join(details)})"
+                    )
+                    return None
+                if outcome is None:
+                    pending = (*pending, f"{path} unknown length for {describe(term)}")
+                elif isinstance(outcome, tuple):
+                    deferred.append(outcome)
+            if pending:
+                # An inferred length may rule out a branch. It cannot discharge a missing read.
+                domains, rules = size_rules(self)
+                facts = tuple(("eq", ("size", name), n) for name, n in sizes.items())
+                try:
+                    propagate(domains, rules + facts)
+                except Conflict as exc:
+                    errors.add(f"{locations!r}: {exc}")
+                    return None
+            return Match(path, MappingProxyType(bindings), (), pending, tuple(deferred))
 
         def visit(jobs, fields, locations, result):
             if not jobs:
-                if not check_dtypes(locations) or not check_units(locations):
+                if not check_dtypes(locations) or (units := check_units(locations)) is False:
                     return
                 if targets is not None:
                     try:
@@ -484,7 +630,11 @@ class Schema:
                         errors.add(str(exc))
                         return
                 bindings = {**result.bindings, **{RoleRef(k): v for k, v in locations.items()}}
-                survivors.append(Match(path, MappingProxyType(bindings), (), result.pending))
+                if self.constraints:
+                    if candidate := constrain(bindings, locations, result.pending, units):
+                        survivors.append(candidate)
+                else:
+                    survivors.append(Match(path, MappingProxyType(bindings), (), result.pending))
                 return
             spec, *rest = jobs
             if isinstance(spec, Attr):

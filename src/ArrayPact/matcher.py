@@ -62,6 +62,7 @@ class Match:
     bindings: Mapping[Symbol, Value]
     errors: tuple[str, ...]
     pending: tuple[str, ...]
+    deferred: tuple[tuple, ...] = ()
 
     @property
     def status(self) -> str:

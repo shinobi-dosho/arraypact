@@ -34,6 +34,28 @@ or `Schema.plan` to use the resulting schema.
 .. autoclass:: ArrayPact.FromAttr
 ```
 
+## Refine a contract
+
+```{eval-rst}
+.. autoclass:: ArrayPact.Refs
+   :members:
+
+.. autoclass:: ArrayPact.Expr
+   :members:
+
+.. autofunction:: ArrayPact.Eq
+.. autofunction:: ArrayPact.OneOf
+.. autofunction:: ArrayPact.CeilDiv
+.. autofunction:: ArrayPact.ExactDiv
+.. autofunction:: ArrayPact.DivisibleBy
+.. autofunction:: ArrayPact.Increasing
+.. autofunction:: ArrayPact.Decreasing
+
+.. autoclass:: ArrayPact.Inference
+
+.. autoclass:: ArrayPact.Compatibility
+```
+
 ## Match and convert
 
 ```{eval-rst}

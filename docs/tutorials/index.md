@@ -8,6 +8,7 @@ complete script and its expected outcome.
 :maxdepth: 1
 
 axes
+refinement
 related
 conversion
 velocity
