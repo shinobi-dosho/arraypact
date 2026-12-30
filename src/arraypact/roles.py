@@ -28,6 +28,7 @@ from .matcher import (
     match_node,
     summarize,
 )
+from .metadata import Scalar, ValueRule, literal
 from .predicates import (
     Expr,
     Refs,
@@ -47,7 +48,6 @@ if TYPE_CHECKING:
     from .compatibility import Compatibility
     from .conversion import ConversionPlan
 
-Scalar = str | int | float | bool
 Location = tuple[str, ...]
 
 
@@ -97,6 +97,62 @@ class Attr:
     keys: str | tuple[str, ...]
     owner: str | None = None
     allowed: tuple[Scalar, ...] = ()
+    bind: ValueRule | None = field(default=None, kw_only=True)
+    _choices: frozenset = field(default=frozenset(), init=False, repr=False)
+
+    def __post_init__(self):
+        if not isinstance(self.allowed, tuple) or not all(
+            isinstance(v, (str, int, float, bool)) for v in self.allowed
+        ):
+            raise ValueError("allowed values must be a tuple of scalar literals")
+        if self.bind is not None:
+            if not isinstance(self.bind, ValueRule):
+                raise TypeError("Attr.bind requires a compiled ValueRule")
+            object.__setattr__(self, "_choices", frozenset(map(literal, self.allowed)))
+
+    def _observe(self, value, location, symbols):
+        """Extend only the current candidate, retaining the first site for diagnostics."""
+        site = f"{self.role} at {_describe(location)}"
+        rule = self.bind
+        if rule is None:
+            if self.allowed and value not in self.allowed:
+                raise ValueError(f"{site}: expected one of {self.allowed!r}, got {value!r}")
+            return symbols
+        try:
+            observed = literal(value)
+        except ValueError as exc:
+            raise ValueError(f"{site}: {exc} for {rule.symbol}") from exc
+        for choices, allowed in ((rule._choices, rule.allowed), (self._choices, self.allowed)):
+            if choices and observed not in choices:
+                raise ValueError(
+                    f"{site}: {rule.symbol} expected one of {allowed!r}, got {value!r}"
+                )
+        if rule.symbol not in symbols:
+            return {**symbols, rule.symbol: (site, observed)}
+        origin, reference = symbols[rule.symbol]
+        if observed != reference:
+            raise ValueError(
+                f"{rule.symbol} conflict: {origin} = {reference[1]!r}, {site} = {value!r}"
+            )
+        return symbols
+
+
+def _value_domains(roles):
+    """Intersect each symbol's vocabulary with every local key restriction."""
+    rules, domains = {}, {}
+    for spec in roles:
+        if not isinstance(spec, Attr) or spec.bind is None:
+            continue
+        rule = spec.bind
+        name = rule.symbol
+        if rules.setdefault(name, rule) != rule:
+            raise ValueError(f"conflicting definitions for value symbol {name!r}")
+        domain = domains.setdefault(name, rule._choices)
+        if spec._choices:
+            domains[name] = domain & spec._choices if domain else spec._choices
+            if not domains[name]:
+                raise ValueError(f"{spec.role}: no allowed values for symbol {name!r}")
+    return domains
 
 
 def _keys(value: str | tuple[str, ...]) -> tuple[str, ...]:
@@ -155,6 +211,7 @@ class Bound:
 
     dtypes: Mapping[str, np.dtype] = field(default_factory=lambda: MappingProxyType({}))
     sizes: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    symbols: Mapping[str, Scalar] = field(default_factory=lambda: MappingProxyType({}))
 
     def unit_factor(self, source: str, target: str) -> float:
         """Multiply a source value by this factor to express it in the target role's units."""
@@ -280,6 +337,7 @@ class Report:
             raise ValueError(self.explain())
         (locations,) = self._proofs.confirmed
         sources, values, dims, units, dtypes, sizes = {}, {}, {}, {}, {}, {}
+        symbols = {}
         # A concrete array and its fixed pattern determine all its dimension bindings.
         proof = next(b for b in self.choice.branches if b.proven)
         for spec, loc in zip(self._roles, locations, strict=True):
@@ -287,6 +345,8 @@ class Report:
             if isinstance(spec, Attr):
                 owner = self._ds if len(loc) == 2 else self._ds.variables[loc[1]]
                 values[spec.role] = owner.attrs[loc[-1]]
+                if spec.bind is not None:
+                    symbols[spec.bind.symbol] = values[spec.role]
             else:
                 values[spec.role] = self._ds[loc[1]]
                 if spec.dtype is not None and spec.dtype.binds:
@@ -309,6 +369,7 @@ class Report:
             MappingProxyType(units),
             MappingProxyType(dtypes),
             MappingProxyType(sizes),
+            MappingProxyType(symbols),
         )
 
 
@@ -335,10 +396,6 @@ class Schema:
                 _keys(spec.keys)
                 if spec.owner is not None and spec.owner not in arrays:
                     raise ValueError(f"unknown attribute owner {spec.owner!r}")
-                if not isinstance(spec.allowed, tuple) or not all(
-                    isinstance(v, (str, int, float, bool)) for v in spec.allowed
-                ):
-                    raise ValueError("allowed values must be a tuple of scalar literals")
             else:
                 if (dt := spec.dtype) is not None:
                     if not isinstance(dt, DTypeRule):
@@ -374,6 +431,7 @@ class Schema:
                     _keys(spec.source.path)
                 elif spec.source is not None:
                     _keys(spec.source)
+        _value_domains(self.roles)
         data = {s.role: s for s in self.roles if isinstance(s, Var) and not isinstance(s, Coord)}
         parents = {}
         for child in self.roles:
@@ -648,7 +706,7 @@ class Schema:
                     return None
             return Match(path, MappingProxyType(bindings), (), pending, tuple(deferred))
 
-        def visit(jobs, fields, locations, result):
+        def visit(jobs, fields, locations, result, symbols):
             if not jobs:
                 if not check_dtypes(locations) or (units := check_units(locations)) is False:
                     return
@@ -677,13 +735,12 @@ class Schema:
                         continue
                     if targets is not None and key == "units" and spec.owner in targets.units:
                         value = targets.units[spec.owner].spelling
-                    if spec.allowed and value not in spec.allowed:
-                        errors.add(
-                            f"{spec.role}: {_describe(loc)} expected one of "
-                            f"{spec.allowed!r}, got {value!r}"
-                        )
+                    try:
+                        branch = spec._observe(value, loc, symbols)
+                    except ValueError as exc:
+                        errors.add(str(exc))
                         continue
-                    visit(rest, fields, {**locations, spec.role: loc}, result)
+                    visit(rest, fields, {**locations, spec.role: loc}, result, branch)
                 return
 
             space = "coords" if isinstance(spec, Coord) else "data_vars"
@@ -694,14 +751,14 @@ class Schema:
                     errors.update(f"{spec.role}: {msg}" for msg in evidence.errors)
                     continue
                 if check_related(spec, name, locations):
-                    visit(rest, trial, {**locations, spec.role: (space, name)}, evidence)
+                    visit(rest, trial, {**locations, spec.role: (space, name)}, evidence, symbols)
 
         if not errors:
             jobs = [a for a in attrs if a.owner is None]
             for s in sorted(arrays, key=lambda s: (len(options[s.role]), s.role)):
                 jobs.append(s)
                 jobs.extend(a for a in attrs if a.owner == s.role)
-            visit(jobs, (), {}, match_node(ds, ()))
+            visit(jobs, (), {}, match_node(ds, ()), {})
         checks = (
             tuple(s for s in arrays if isinstance(s, Coord) and s.values is not None)
             if survivors

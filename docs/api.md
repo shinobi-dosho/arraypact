@@ -17,6 +17,8 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 
 .. autoclass:: arraypact.Key
 
+.. autoclass:: arraypact.ValueVar
+
 .. autoclass:: arraypact.Array
    :members:
 
@@ -86,6 +88,8 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 .. autoclass:: arraypact.Coord
 
 .. autoclass:: arraypact.Attr
+
+.. autoclass:: arraypact.ValueRule
 
 .. autoclass:: arraypact.DimRef
 

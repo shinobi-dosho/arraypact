@@ -7,6 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ValueVar` and `Key(bind=...)` for shared scalar metadata across dataset,
+  coordinate and data variable attributes. `Bound.symbols` exposes the resolved
+  values. Schemas with these bindings use `arraypact/v6`.
 - Immutable refinements with typed size, dtype, unit and coordinate predicates,
   bounded length inference and directed schema compatibility checks.
 - Portable `arraypact/v5` documents for refined schemas. Existing declarations

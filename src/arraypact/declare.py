@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .matcher import DimRef, SizeRef
+from .metadata import Scalar, ValueRule, ValueVar
 from .relations import ArrayLink, DTypeRelation, check_dtype_mode
-from .roles import Attr, Coord, FromAttr, Scalar, Schema, Var
+from .roles import Attr, Coord, FromAttr, Schema, Var
 from .units import UnitExpr, UnitRule, UnitVar, parse_unit
 from .values import Values
 
@@ -14,10 +15,15 @@ Source = str | tuple[str, ...] | FromAttr | None
 
 @dataclass(frozen=True, slots=True)
 class Key:
-    """One required metadata key, on a dataset or on an axis."""
+    """Require a scalar attribute, optionally binding it to a shared value symbol."""
 
     name: str
     allowed: tuple[Scalar, ...] = ()
+    bind: ValueVar | None = field(default=None, kw_only=True)
+
+    def __post_init__(self):
+        if self.bind is not None and not isinstance(self.bind, ValueVar):
+            raise TypeError("Key.bind requires a ValueVar")
 
 
 @dataclass(frozen=True, eq=False, slots=True, kw_only=True)
@@ -67,6 +73,7 @@ class Array:
     source: Source = None
     units: UnitVar | UnitExpr | None = None
     dtype: DTypeVar | DTypeExpr | DTypeRelation | None = field(default=None, kw_only=True)
+    attrs: tuple[Key, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self):
         if not isinstance(self.axes, tuple) or not all(isinstance(d, Dim) for d in self.axes):
@@ -94,6 +101,7 @@ def ArrayOf(
     dtype: DTypeVar | DTypeExpr | DTypeRelation | None = None,
     units: UnitVar | UnitExpr | None = None,
     source: Source = None,
+    attrs: tuple[Key, ...] = (),
 ) -> Array:
     """Declare a distinct variable on the ordered axes of a parent array.
 
@@ -114,17 +122,24 @@ def ArrayOf(
     if not isinstance(kinds, str):
         raise TypeError("expected dtype kind codes as a string")
     axes = tuple(d for d in parent.axes if d not in shared_over)
-    return _RelatedArray(axes, kinds, source, units, parent=parent, dtype=dtype)
+    return _RelatedArray(axes, kinds, source, units, parent=parent, dtype=dtype, attrs=attrs)
 
 
 def dataset(cls: type) -> Schema:
     """Compile the class namespace immediately. The return value is a frozen Schema."""
     fields = {k: v for k, v in vars(cls).items() if not k.startswith("_")}
     symbols = {}
+    value_names = {}
     # Array declarations compare structurally. Resolve references by object
     # identity so two equal-looking parent declarations remain distinct.
     array_roles = {}
     for name, declaration in fields.items():
+        if isinstance(declaration, ValueVar):
+            if declaration.name is not None and name != declaration.name:
+                raise ValueError("a value variable declared on a class must use its own name")
+            if declaration in value_names:
+                raise ValueError(f"{name}: value symbol already declared")
+            value_names[declaration] = name
         if isinstance(declaration, Array):
             array_roles.setdefault(id(declaration), []).append(name)
         if isinstance(declaration, Dim):
@@ -165,6 +180,25 @@ def dataset(cls: type) -> Schema:
         return UnitRule(var.name, expr.mode, expr.power, tables[var])
 
     roles = []
+    value_vars = {}
+
+    def compile_key(role, key, owner=None):
+        rule = None
+        if (var := key.bind) is not None:
+            symbol = value_names.get(var, var.name)
+            if symbol is None:
+                raise ValueError(f"{role}: declare the ValueVar on the class or give it a name")
+            if value_vars.setdefault(symbol, var) is not var:
+                raise ValueError(f"distinct value symbols have the same name {symbol!r}")
+            rule = ValueRule(symbol, var.kind, var.allowed)
+        roles.append(Attr(role, key.name, owner, key.allowed, bind=rule))
+
+    def compile_attrs(owner, attrs):
+        for key in attrs:
+            if not isinstance(key, Key):
+                raise TypeError(f"{owner}: expected Key declarations")
+            compile_key(f"{owner}.{key.name}", key, owner)
+
     used = set()
     for name, declaration in fields.items():
         if isinstance(declaration, (Axis, Auxiliary)):
@@ -186,8 +220,7 @@ def dataset(cls: type) -> Schema:
                     units=compile_units(coord.units),
                 )
             )
-            for key in coord.attrs:
-                roles.append(Attr(f"{name}.{key.name}", key.name, owner=name, allowed=key.allowed))
+            compile_attrs(name, coord.attrs)
         elif isinstance(declaration, Array):
             if any(d not in symbols for d in declaration.axes):
                 raise ValueError(f"{name}: undeclared dimension symbol")
@@ -215,6 +248,7 @@ def dataset(cls: type) -> Schema:
                     dtype=compile_dtype(dtype),
                 )
             )
+            compile_attrs(name, declaration.attrs)
         elif isinstance(declaration, DTypeVar):
             if name != declaration.name:
                 raise ValueError("a dtype variable declared on a class must use its own name")
@@ -225,9 +259,12 @@ def dataset(cls: type) -> Schema:
             if unit_vars.setdefault(name, declaration) is not declaration:
                 raise ValueError(f"distinct unit symbols have the same name {name!r}")
         elif isinstance(declaration, Key):
-            roles.append(Attr(name, declaration.name, allowed=declaration.allowed))
-        elif not isinstance(declaration, Dim):
+            compile_key(name, declaration)
+        elif not isinstance(declaration, (Dim, ValueVar)):
             raise TypeError(f"unrecognized declaration {name!r} on {cls.__name__}")
+    for var, name in value_names.items():
+        if value_vars.get(name) is not var:
+            raise ValueError(f"unused value variable {name!r}")
     for symbol, ref in symbols.items():
         if not isinstance(symbol, Axis) and symbol not in used:
             raise ValueError(f"unused dimension {ref.key!r}")

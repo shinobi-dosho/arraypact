@@ -6,6 +6,7 @@ from .declare import Array, ArrayOf, Axis, Dim, Key, Source, dataset
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .inference import Inference
 from .matcher import DimRef, PackRef, SizeRef
+from .metadata import ValueRule, ValueVar
 from .predicates import (
     CeilDiv,
     Decreasing,
@@ -61,6 +62,8 @@ __all__ = (
     "UnitExpr",
     "UnitRule",
     "UnitVar",
+    "ValueRule",
+    "ValueVar",
     "Values",
     "Var",
     "dataset",

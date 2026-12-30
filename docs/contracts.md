@@ -48,6 +48,64 @@ Each related array owns a physical source. Within a connected family of
 intentional aliases. Shared axes describe stored dimensions with no implicit
 averaging, broadcasting or reshape.
 
+## Shared scalar metadata
+
+Use `ap.Key` to require an attribute and `bind=` to relate its value to
+other attributes. For example, a catalogue may record a frame once on the
+dataset and again on each coordinate. Each location is required, and all
+three values must agree.
+
+```python
+import arraypact as ap
+import xarray as xr
+
+
+@ap.dataset
+class Catalogue:
+    frame = ap.ValueVar(kind="celestial_frame", allowed=("ICRS", "FK5"))
+    system = ap.Key("reference_frame", bind=frame)
+    source = ap.Dim()
+    ra = ap.Axis(source="ra", attrs=(ap.Key("frame", bind=frame),)).on(source)
+    dec = ap.Axis(source="dec", attrs=(ap.Key("frame", bind=frame),)).on(source)
+
+
+ds = xr.Dataset(
+    coords={
+        "ra": ("row", [12.5, 14.2], {"frame": "ICRS"}),
+        "dec": ("row", [-30.0, -31.2], {"frame": "ICRS"}),
+    },
+    attrs={"reference_frame": "ICRS"},
+)
+view = Catalogue.match(ds).bind()
+assert view.symbols["frame"] == view["system"] == view["ra.frame"] == "ICRS"
+assert view.sources["dec.frame"] == ("coords", "dec", "attrs", "frame")
+
+ds.dec.attrs["frame"] = "FK5"
+assert Catalogue.match(ds).validation == "invalid"
+```
+
+A class-level `Key` reads dataset attributes. The `attrs=` argument on
+`Axis`, `Array` and `ArrayOf` checks attributes of the selected coordinate or
+data variable. Each related array declares its own keys. Matching reads no
+coordinate or payload values for these checks. Each candidate and each call
+to `match()` starts with fresh bindings. A projection exposes a symbol in the
+read-only `Bound.symbols` mapping only if it includes a key binding that symbol.
+Hidden keys still constrain the match.
+
+The class field names the variable. For a declaration outside the class,
+give it an explicit name such as `ap.ValueVar("frame", kind="celestial_frame")`.
+Reuse the same object to share its value. The `kind` is a domain label for
+compatibility checks. ArrayPact does not interpret frame names or transform
+coordinates. Use `allowed=` for a closed vocabulary. Restrictions on a key
+and its variable both apply, and incompatible restrictions on one symbol
+fail at schema construction.
+
+Bindings compare strings, booleans, integers and finite floats by type and
+value. For example, `True`, `1` and `1.0` are distinct. Plain keys retain
+their existing literal membership checks. For `feeds()`, two independent
+attributes with the same allowed strings could still disagree. A shared
+symbol or an identical fixed string on both attributes can prove equality.
+
 ## Dtypes and units
 
 `ap.DTypeVar("T", kinds="c")` binds `T` to one concrete complex dtype, including
@@ -191,9 +249,11 @@ Compound and custom indexes need conversion outside ArrayPact.
 reads them without the original authoring module. Wire tags are lowercase
 `arraypact/v1` through `arraypact/v4` for structural rules, unit variables,
 related arrays and symbolic dtypes. Schemas with predicates use
-`arraypact/v5`. Loading rechecks the inert operation tags, operand types
+`arraypact/v5`. Schemas with bound metadata use `arraypact/v6`, with each
+symbol defined once in `value_variables` and referenced by name from its
+attribute roles. Loading rechecks the inert operation tags, operand types
 and local references. Plans use `arraypact/plan/v1`.
-The reader also accepts the corresponding supported legacy `xrroles/` tags.
+The reader also accepts the legacy `xrroles/v1` through `xrroles/v4` schema tags.
 Older documents retain the constraints they originally encoded.
 
 Run the portable consumer with the core package to match the exported radio

@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from .dtypes import DTypeRule
 from .matcher import DimRef, PackRef, SizeRef
+from .metadata import ValueRule
 from .relations import ArrayLink
 from .roles import Attr, Coord, FromAttr, Schema, Var
 from .units import Unit, UnitRule
@@ -16,6 +17,7 @@ WITH_UNITS = "arraypact/v2"
 WITH_LINKS = "arraypact/v3"
 WITH_DTYPES = "arraypact/v4"
 WITH_CONSTRAINTS = "arraypact/v5"
+WITH_VALUES = "arraypact/v6"
 REGISTRY = "spectral-si/v1"
 
 
@@ -60,9 +62,20 @@ def _read_table(spec):
 def dumps(schema: Schema) -> str:
     """Preserve declaration order and symbolic sharing. No module names enter the wire format."""
     dimensions, roles, tables, types = {}, [], {}, {}
+    values = {}
     for role in schema.roles:
         if isinstance(role, Attr):
-            roles.append({"kind": "attr", **asdict(role)})
+            record = {
+                "kind": "attr",
+                "role": role.role,
+                "keys": role.keys,
+                "owner": role.owner,
+                "allowed": role.allowed,
+            }
+            if (binding := role.bind) is not None:
+                values[binding.symbol] = {"kind": binding.kind, "allowed": binding.allowed}
+                record["bind"] = binding.symbol
+            roles.append(record)
             continue
         source = (
             {"attr_path": role.source.path} if isinstance(role.source, FromAttr) else role.source
@@ -97,13 +110,15 @@ def dumps(schema: Schema) -> str:
                     k: v for k, v in (("name", ref.name), ("size", size)) if v is not None
                 }
     doc = {"format": FORMAT, "dimensions": dimensions, "roles": roles}
-    if schema.constraints:
+    if schema.constraints or values:
         doc.update(
             format=WITH_CONSTRAINTS,
             unit_variables=tables,
             dtype_variables=types,
             constraints=schema.constraints,
         )
+        if values:
+            doc.update(format=WITH_VALUES, value_variables=values)
     elif types:
         doc.update(format=WITH_DTYPES, unit_variables=tables, dtype_variables=types)
     elif any("of" in record for record in roles):
@@ -159,7 +174,8 @@ def loads(document: str) -> Schema:
     """Decode only the known constructors. Missing and unknown fields are errors."""
     doc = json.loads(document, object_pairs_hook=_unique, parse_constant=_unexpected)
     version = _canonical_format(doc.get("format")) if isinstance(doc, dict) else None
-    constraints = version == WITH_CONSTRAINTS and doc["format"] == WITH_CONSTRAINTS
+    with_values = version == WITH_VALUES and doc["format"] == WITH_VALUES
+    constraints = with_values or (version == WITH_CONSTRAINTS and doc["format"] == WITH_CONSTRAINTS)
     if version not in (FORMAT, WITH_UNITS, WITH_LINKS, WITH_DTYPES) and not constraints:
         raise ValueError("unsupported schema format")
     with_types = version == WITH_DTYPES or constraints
@@ -172,6 +188,8 @@ def loads(document: str) -> Schema:
         keys += ("dtype_variables",)
     if constraints:
         keys += ("constraints",)
+    if with_values:
+        keys += ("value_variables",)
     _members(doc, keys)
     if not isinstance(doc["dimensions"], dict):
         raise TypeError("expected dimensions object")
@@ -190,6 +208,13 @@ def loads(document: str) -> Schema:
         for name, spec in doc["dtype_variables"].items():
             _members(spec, ("kinds",))
             types[_str(name)] = spec["kinds"]
+    values = {}
+    if with_values:
+        if not isinstance(doc["value_variables"], dict) or not doc["value_variables"]:
+            raise ValueError("expected value variables")
+        for name, spec in doc["value_variables"].items():
+            _members(spec, ("kind", "allowed"))
+            values[name] = ValueRule(_str(name), _str(spec["kind"]), _tuple(spec["allowed"]))
     dims, sizes, roles = {}, {}, []
     for key, spec in doc["dimensions"].items():
         _str(key)
@@ -211,7 +236,15 @@ def loads(document: str) -> Schema:
         if not isinstance(item, dict) or item.get("kind") not in ("attr", "var", "coord"):
             raise ValueError("unknown role kind")
         if item["kind"] == "attr":
-            _members(item, ("role", "kind", "keys", "owner", "allowed"))
+            _members(
+                item, ("role", "kind", "keys", "owner", "allowed"), ("bind",) if with_values else ()
+            )
+            binding = None
+            if "bind" in item:
+                symbol = _str(item["bind"])
+                if symbol not in values:
+                    raise ValueError(f"unknown value variable {symbol!r}")
+                binding = values[symbol]
             owner = item["owner"]
             roles.append(
                 Attr(
@@ -219,6 +252,7 @@ def loads(document: str) -> Schema:
                     _keys(item["keys"]),
                     None if owner is None else _str(owner),
                     _tuple(item["allowed"]),
+                    bind=binding,
                 )
             )
             continue
@@ -283,6 +317,10 @@ def loads(document: str) -> Schema:
         r.dtype.symbol for r in roles if isinstance(r, Var) and r.dtype is not None
     }:
         raise ValueError("unused dtype variables")
+    if values.keys() != {
+        r.bind.symbol for r in roles if isinstance(r, Attr) and r.bind is not None
+    }:
+        raise ValueError("unused value variables")
     if version == WITH_LINKS and not any(isinstance(r, Var) and r.of for r in roles):
         raise ValueError("expected at least one array link")
 
@@ -290,6 +328,6 @@ def loads(document: str) -> Schema:
         return tuple(map(tree, value)) if isinstance(value, list) else value
 
     terms = tuple(map(tree, _tuple(doc["constraints"]))) if constraints else ()
-    if constraints and not terms:
+    if version == WITH_CONSTRAINTS and not terms:
         raise ValueError("expected at least one predicate")
     return Schema(tuple(roles), terms)
