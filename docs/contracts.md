@@ -9,8 +9,9 @@ Each `ap.Dim` or `ap.Axis` instance has a fresh identity. Refer to the same
 instance from all roles that share the axis. Use `ap.Dim(name="time", size=32)`
 when a concrete name or length is part of the contract. Fixed lengths accept
 nonnegative Python and NumPy integers, excluding booleans. An `ap.Axis` adds a
-coordinate requirement and can also carry `ap.Values` checks. `ap.Axis.on(dim)`
-attaches an auxiliary coordinate to a dimension already declared in the class.
+coordinate requirement and can also carry `ap.Values` checks.
+`ap.Axis().on(dim)` attaches an auxiliary coordinate to a dimension already
+declared in the class.
 
 A data role's `source` can be a physical name, a tuple of allowed names, or a
 `ap.FromAttr` path to a name in the dataset's attributes. A role with no source
