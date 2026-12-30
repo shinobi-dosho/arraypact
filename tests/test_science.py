@@ -25,7 +25,7 @@ from arraypact_radio import (
 )
 from dask.callbacks import Callback
 
-from ArrayPact import Array, Axis, Dim, Schema, Values, dataset
+from arraypact import Array, Axis, Dim, Schema, Values, dataset
 from examples.science import ExplicitJones, solutions, unflagged_channel, visibilities
 
 

@@ -5,7 +5,7 @@ import json
 import pytest
 from arraypact_radio import QuartiCalBlock, Visibility, visibility_group
 
-from ArrayPact import DimRef, PackRef, Schema, SizeRef, Var
+from arraypact import DimRef, PackRef, Schema, SizeRef, Var
 from examples.portable import load, main
 from examples.science import ExplicitJones, SpectralWindow, visibilities
 

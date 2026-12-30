@@ -3,16 +3,18 @@
 import numpy as np
 import xarray as xr
 
-from ArrayPact import Array, ArrayOf, Dim, UnitVar, dataset
+import arraypact as ap
 
 
-@dataset
+@ap.dataset
 class Measurements:
-    U = UnitVar("U", allowed=("mV", "V"))
-    row, channel = Dim(), Dim()
-    signal = Array((row, channel), "f", units=U, source="counts")
-    flag = ArrayOf(signal, kinds="b", source="mask")
-    sigma = ArrayOf(signal, shared_over=(channel,), dtype="same", units=U.dimension, source="rms")
+    U = ap.UnitVar("U", allowed=("mV", "V"))
+    row, channel = ap.Dim(), ap.Dim()
+    signal = ap.Array((row, channel), "f", units=U, source="counts")
+    flag = ap.ArrayOf(signal, kinds="b", source="mask")
+    sigma = ap.ArrayOf(
+        signal, shared_over=(channel,), dtype="same", units=U.dimension, source="rms"
+    )
 
 
 ds = xr.Dataset(

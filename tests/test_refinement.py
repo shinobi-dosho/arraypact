@@ -11,7 +11,7 @@ import xarray as xr
 from arraypact_radio import Frequency
 from dask.callbacks import Callback
 
-from ArrayPact import (
+from arraypact import (
     Array,
     Axis,
     CeilDiv,
@@ -262,7 +262,7 @@ def test_unsupported_real_projection_only_fails_its_comparison(monkeypatch):
     def unexpected(dtype):
         pytest.fail(f"unnecessary projection of {dtype}")
 
-    monkeypatch.setattr("ArrayPact.predicates.real_dtype", unexpected)
+    monkeypatch.setattr("arraypact.predicates.real_dtype", unexpected)
     assert Pair.refine(Eq(q.x.size, 2) | rule).match(ds).validation == "valid"
     nested = (Eq(q.x.size, 3) & rule) | Eq(q.x.size, 2)
     assert Pair.refine(nested).match(ds).validation == "valid"

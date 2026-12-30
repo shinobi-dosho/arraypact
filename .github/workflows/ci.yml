@@ -59,11 +59,11 @@ jobs:
           from importlib.resources import files
           from importlib.util import find_spec
 
-          import ArrayPact
+          import arraypact as ap
 
-          assert ArrayPact.__name__ == "ArrayPact"
-          assert files(ArrayPact).joinpath("spectral-si.txt").is_file()
-          for name in ("arraypact", "arraypact_radio", "pint", "dask"):
+          assert ap.__name__ == "arraypact"
+          assert files(ap).joinpath("spectral-si.txt").is_file()
+          for name in ("ArrayPact", "arraypact_radio", "pint", "dask"):
               assert name not in sys.modules
               assert find_spec(name) is None
           PY

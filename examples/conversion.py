@@ -1,33 +1,33 @@
 """Two independent precision policies and a multiplicative unit plan."""
 
-from arraypact_radio import FlagsOf, Frequency, UncertaintiesOf, Velocity, WeightsOf
+import arraypact_radio as apr
 
-from ArrayPact import Array, ArrayOf, Dim, DTypeVar, UnitVar, dataset
+import arraypact as ap
 
 from .portable import mixed_block
 
 
-@dataset
+@ap.dataset
 class Calibrated:
-    T = DTypeVar("T", kinds="c")
-    U = UnitVar("U", allowed=("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2"))
-    row, chan, corr = Dim(), Dim(), Dim()
-    data = Array((row, chan, corr), dtype=T, units=U, source="DATA")
-    model = ArrayOf(data, dtype=T, units=U, source="MODEL")
-    sigma = UncertaintiesOf(data, shared_over=(chan,), dtype=T.real, source="SIGMA")
-    variance = ArrayOf(sigma, dtype="same", units=U**2, source="VARIANCE")
+    T = ap.DTypeVar("T", kinds="c")
+    U = ap.UnitVar("U", allowed=("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2"))
+    row, chan, corr = ap.Dim(), ap.Dim(), ap.Dim()
+    data = ap.Array((row, chan, corr), dtype=T, units=U, source="DATA")
+    model = ap.ArrayOf(data, dtype=T, units=U, source="MODEL")
+    sigma = apr.UncertaintiesOf(data, shared_over=(chan,), dtype=T.real, source="SIGMA")
+    variance = ap.ArrayOf(sigma, dtype="same", units=U**2, source="VARIANCE")
     # This synthetic store explicitly declares inverse variances.
-    weight = WeightsOf(data, dtype=T.real, units=U**-2, source="IVAR")
-    flag = FlagsOf(data, source="FLAG")
+    weight = apr.WeightsOf(data, dtype=T.real, units=U**-2, source="IVAR")
+    flag = apr.FlagsOf(data, source="FLAG")
 
 
-@dataset
+@ap.dataset
 class Coordinates:
-    F = DTypeVar("F", kinds="f")
-    H = UnitVar("H", allowed=("Hz", "MHz"))
-    S = UnitVar("S", allowed=("km/s", "m/s"))
-    frequency = Frequency(dtype=F, units=H, source="frequency")
-    velocity = Velocity(dtype=F, units=S, source="velocity", doppler_type="radio").on(frequency)
+    F = ap.DTypeVar("F", kinds="f")
+    H = ap.UnitVar("H", allowed=("Hz", "MHz"))
+    S = ap.UnitVar("S", allowed=("km/s", "m/s"))
+    frequency = apr.Frequency(dtype=F, units=H, source="frequency")
+    velocity = apr.Velocity(dtype=F, units=S, source="velocity", doppler_type="radio").on(frequency)
 
 
 def main():

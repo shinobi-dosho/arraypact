@@ -1,20 +1,23 @@
 # How contracts work
 
+The examples below use `import arraypact as ap`.
+
 ## Declarations and matching
 
-The `@dataset` decorator compiles a class namespace into a frozen `Schema`.
-Each `Dim` or `Axis` instance has a fresh identity. Refer to the same instance
-from all roles that share the axis. Use `Dim(name="time", size=32)` when a
-concrete name or length is part of the contract. Fixed lengths accept
-nonnegative Python and NumPy integers, excluding booleans. An `Axis` adds a
-coordinate requirement and can also carry `Values` checks. `Axis.on(dim)`
-attaches an auxiliary coordinate to a dimension already declared in the class.
+The `@ap.dataset` decorator compiles a class namespace into a frozen `ap.Schema`.
+Each `ap.Dim` or `ap.Axis` instance has a fresh identity. Refer to the same
+instance from all roles that share the axis. Use `ap.Dim(name="time", size=32)`
+when a concrete name or length is part of the contract. Fixed lengths accept
+nonnegative Python and NumPy integers, excluding booleans. An `ap.Axis` adds a
+coordinate requirement and can also carry `ap.Values` checks.
+`ap.Axis().on(dim)` attaches an auxiliary coordinate to a dimension already
+declared in the class.
 
 A data role's `source` can be a physical name, a tuple of allowed names, or a
-`FromAttr` path to a name in the dataset's attributes. A role with no source
+`ap.FromAttr` path to a name in the dataset's attributes. A role with no source
 selector searches compatible arrays in the node. Give roles more specific
 selectors when several assignments fit or the dataset has many variables.
-`Schema.with_sources()` changes physical selectors while retaining shared
+`ap.Schema.with_sources()` changes physical selectors while retaining shared
 constraints.
 
 1. `match(node)` inspects metadata and records viable bindings and diagnostics.
@@ -35,25 +38,25 @@ even a shared binding stays incomplete until one candidate passes.
 The bound view exposes read-only mappings of logical dimensions, physical
 sources, concrete unit spellings and symbolic dtype bindings. Its `sizes`
 mapping contains observed lengths of the selected fixed axes by dimension
-key and any shared `SizeRef` key. Access a role by
+key and any shared `ap.SizeRef` key. Access a role by
 subscript to obtain its xarray array or scalar attribute. Bound arrays may
 share storage with the original node. Run a fresh match after editing the data.
 
 Each related array owns a physical source. Within a connected family of
-`ArrayOf` declarations, every role needs a distinct variable. Use an ordinary
-`Array` with explicit axis symbols for reordered axes, independent roles or
+`ap.ArrayOf` declarations, every role needs a distinct variable. Use an ordinary
+`ap.Array` with explicit axis symbols for reordered axes, independent roles or
 intentional aliases. Shared axes describe stored dimensions with no implicit
 averaging, broadcasting or reshape.
 
 ## Dtypes and units
 
-A `DTypeVar("T", kinds="c")` binds one concrete complex dtype, including its
-precision and byte order. Reusing it in multiple roles requires the same
+`ap.DTypeVar("T", kinds="c")` binds `T` to one concrete complex dtype, including
+its precision and byte order. Reusing it in multiple roles requires the same
 observed dtype. `T.real` requires the real component dtype. A related array
 can instead use `dtype="same"` or `dtype="real"` to check its immediate
 parent's observed dtype directly.
 
-`UnitVar("U")` reads the xarray `units` attribute. A direct use of `U` binds
+`ap.UnitVar("U")` reads the xarray `units` attribute. A direct use of `U` binds
 dimension and scale, so equivalent spellings, such as `V` and `W/A`, agree.
 `U.dimension` permits different scales of the same physical dimension.
 `U**2` and `U**-2` can describe variance and inverse-variance units already
@@ -69,7 +72,7 @@ uses Pint. Reading the exported table only needs the core package.
 
 ## Refinement and symbolic expressions
 
-`r = Refs(schema)` gives a local view of logical names. Use `r.signal.dtype`,
+`r = ap.Refs(schema)` gives a local view of logical names. Use `r.signal.dtype`,
 `r.frequency.size` or `r.dim("channel").size`. A role's size is defined for
 one fixed axis. Use `r.role(name)` for names that collide with methods.
 Use the same view for both operands of an expression. New schemas loaded
@@ -83,20 +86,20 @@ it can prove. More involved contradictions can remain for inference or matching.
 | Requirement | Example |
 | --- | --- |
 | Half-open interval | `(n >= 4) & (n < 64)` |
-| Alternative shapes | `Eq(n, 1) \| ((n >= 64) & DivisibleBy(n, 8))` |
-| Finite lengths | `OneOf(n, (1, 2, 4))` |
-| Retain, discard or forbid a short group | `CeilDiv(n, 8)`, `n // 8`, `ExactDiv(n, 8)` |
-| Rectangular row count | `Eq(rows, times * baselines)` |
-| Dtype projection | `Eq(r.sigma.dtype, r.signal.dtype.real)` |
-| Inverse variance unit | `Eq(r.weight.unit, r.signal.unit ** -2)` |
-| Scale-independent units | `Eq(r.a.unit.dimension, r.b.unit.dimension)` |
-| Strict coordinate order | `Increasing(r.frequency)` or `Decreasing(r.frequency)` |
+| Alternative shapes | `ap.Eq(n, 1) \| ((n >= 64) & ap.DivisibleBy(n, 8))` |
+| Finite lengths | `ap.OneOf(n, (1, 2, 4))` |
+| Retain, discard or forbid a short group | `ap.CeilDiv(n, 8)`, `n // 8`, `ap.ExactDiv(n, 8)` |
+| Rectangular row count | `ap.Eq(rows, times * baselines)` |
+| Dtype projection | `ap.Eq(r.sigma.dtype, r.signal.dtype.real)` |
+| Inverse variance unit | `ap.Eq(r.weight.unit, r.signal.unit ** -2)` |
+| Scale-independent units | `ap.Eq(r.a.unit.dimension, r.b.unit.dimension)` |
+| Strict coordinate order | `ap.Increasing(r.frequency)` or `ap.Decreasing(r.frequency)` |
 
-Python equality compares expression structure. Use `Eq` to build a predicate
+Python equality compares expression structure. Use `ap.Eq` to build a predicate
 and parenthesize comparisons before combining them with `&` or `|`. An
 expression cannot be used as a Python truth value. Integer arithmetic uses
 exact addition, subtraction and multiplication, including signed intermediate
-results. All divisors are positive integer literals. An inexact `ExactDiv`
+results. All divisors are positive integer literals. An inexact `ap.ExactDiv`
 fails the comparison containing it, even inside a product with zero.
 The same rule applies when a dtype has no NumPy real component.
 Other alternatives can still succeed.
@@ -119,7 +122,7 @@ is exhausted, even if one solution has been found.
 
 Propagation uses shared dimensions and sizes, declared lengths, coordinate
 cardinalities and integer predicates. For fixed-rank arrays, roles that
-select the same array by name or by the same `FromAttr` path share lengths
+select the same array by name or by the same `ap.FromAttr` path share lengths
 at corresponding positions. If two roles require opposite strict orders on
 the same coordinate, only a single element can satisfy both.
 
@@ -146,20 +149,20 @@ Both methods operate without a dataset. They use bounds, divisibility,
 finite choices and a bounded search (default 256 states per search).
 Compatibility can return `unknown` for dynamic selectors, variadic axes,
 unmapped requirements or differing metadata relations. It also reports
-`unknown` when two members of an `ArrayOf` family are pinned to the same
+`unknown` when two members of an `ap.ArrayOf` family are pinned to the same
 source, since no producer can satisfy that selection. Always match
 unverified input data before using it.
 
 ## Conversion plans
 
-Pass explicit target `dtypes` and `units` to `Schema.plan()`. A plan requires
+Pass explicit target `dtypes` and `units` to `ap.Schema.plan()`. A plan requires
 one metadata interpretation and keeps strict requirements for untargeted
 symbols. It records the source names, shape, axes, observed and target
 representations, and scale factors. `plan.steps` lists the changes.
 `plan.pending_coordinates` lists checks deferred until the consumer reads
-coordinate values. If `n` is unknown, `(n >= 4) & Increasing(r.frequency)`
+coordinate values. If `n` is unknown, `(n >= 4) & ap.Increasing(r.frequency)`
 blocks planning because the length is required even if the coordinate passes.
-With `(n >= 4) | Increasing(r.frequency)`, the coordinate alone can satisfy
+With `(n >= 4) | ap.Increasing(r.frequency)`, the coordinate alone can satisfy
 the requirement and planning can proceed with that check pending.
 
 The default cast requires a NumPy safe cast within the same dtype kind.
@@ -184,8 +187,8 @@ Compound and custom indexes need conversion outside ArrayPact.
 
 ## Portable documents
 
-`Schema.to_json()` writes declarations as data and `Schema.from_json()` reads
-them without the original authoring module. Wire tags are lowercase
+`ap.Schema.to_json()` writes declarations as data and `ap.Schema.from_json()`
+reads them without the original authoring module. Wire tags are lowercase
 `arraypact/v1` through `arraypact/v4` for structural rules, unit variables,
 related arrays and symbolic dtypes. Schemas with predicates use
 `arraypact/v5`. Loading rechecks the inert operation tags, operand types

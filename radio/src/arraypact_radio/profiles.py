@@ -1,6 +1,6 @@
 """Selected consumer requirements for visibility and gain blocks, not full file specifications."""
 
-from ArrayPact import Axis, FromAttr, Key, Schema, Values, dataset
+from arraypact import Axis, FromAttr, Key, Schema, Values, dataset
 
 from .types import (
     Baseline,

@@ -8,7 +8,7 @@ import pytest
 import xarray as xr
 from dask.callbacks import Callback
 
-from ArrayPact.matcher import DimRef, Field, PackRef, SizeRef, choose, match_node
+from arraypact.matcher import DimRef, Field, PackRef, SizeRef, choose, match_node
 
 S = PackRef("s0")
 N = SizeRef("n0")

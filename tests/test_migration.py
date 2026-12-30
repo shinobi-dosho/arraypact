@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from ArrayPact import Array, ConversionPlan, Dim, Schema, UnitVar, dataset
+from arraypact import Array, ConversionPlan, Dim, Schema, UnitVar, dataset
 from examples.conversion import Calibrated
 from examples.portable import load, mixed_block
 

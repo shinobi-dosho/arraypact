@@ -9,7 +9,7 @@ import xarray as xr
 from arraypact_radio import frequency_hz, velocity_mps
 from dask.callbacks import Callback
 
-from ArrayPact import (
+from arraypact import (
     Array,
     ArrayOf,
     Axis,

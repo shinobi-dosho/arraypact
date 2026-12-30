@@ -8,7 +8,7 @@ import xarray as xr
 from arraypact_radio import UncertaintiesOf, WeightsOf
 from dask.callbacks import Callback
 
-from ArrayPact import Array, Dim, Schema, UnitVar, dataset
+from arraypact import Array, Dim, Schema, UnitVar, dataset
 from examples.portable import load, noise_block
 from examples.uncertainties import noise_schema, portable_noise
 

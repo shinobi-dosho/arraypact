@@ -2,14 +2,14 @@
 
 import xarray as xr
 
-from ArrayPact import Array, Dim, dataset
+import arraypact as ap
 
 
-@dataset
+@ap.dataset
 class Samples:
-    channel = Dim()
-    signal = Array((channel,), "f", source="counts")
-    flag = Array((channel,), "b", source="mask")
+    channel = ap.Dim()
+    signal = ap.Array((channel,), "f", source="counts")
+    flag = ap.Array((channel,), "b", source="mask")
 
 
 ds = xr.Dataset({"counts": ("bin", [1.0, 2.0]), "mask": ("bin", [False, True])})

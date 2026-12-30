@@ -1,7 +1,7 @@
 # Check signed velocities
 
 Declare a frequency axis and attach supplied radio velocities with
-`Velocity(...).on(frequency)`. Both coordinates use the same channel
+`apr.Velocity(...).on(frequency)`. Both coordinates use the same channel
 dimension. This tutorial matches a single DataTree node and then explicitly
 checks its coordinate values.
 

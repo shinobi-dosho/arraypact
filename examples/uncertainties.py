@@ -1,24 +1,24 @@
 """An MSv2-style consumer using the xarray order (row, channel, correlation)."""
 
-from arraypact_radio import UncertaintiesOf
+import arraypact_radio as apr
 
-from ArrayPact import Array, Dim, UnitVar, dataset
+import arraypact as ap
 
 from .portable import noise_block
 
 
 def noise_schema(*, spectrum=True, compatible=False, allowed=()):
     """The consumer may additionally require the optional spectral column."""
-    U = UnitVar("U", allowed=allowed)
+    U = ap.UnitVar("U", allowed=allowed)
     mode = "compatible" if compatible else "same"
 
-    @dataset
+    @ap.dataset
     class Noise:
-        row, chan, corr = Dim(name="row"), Dim(name="chan"), Dim(name="corr")
-        data = Array((row, chan, corr), "c", source="DATA", units=U)
-        sigma = UncertaintiesOf(data, shared_over=(chan,), source="SIGMA", units=mode)
+        row, chan, corr = ap.Dim(name="row"), ap.Dim(name="chan"), ap.Dim(name="corr")
+        data = ap.Array((row, chan, corr), "c", source="DATA", units=U)
+        sigma = apr.UncertaintiesOf(data, shared_over=(chan,), source="SIGMA", units=mode)
         if spectrum:
-            sigma_spectrum = UncertaintiesOf(data, source="SIGMA_SPECTRUM", units=mode)
+            sigma_spectrum = apr.UncertaintiesOf(data, source="SIGMA_SPECTRUM", units=mode)
 
     return Noise
 

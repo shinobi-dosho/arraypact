@@ -3,27 +3,27 @@
 import numpy as np
 import xarray as xr
 
-from ArrayPact import Array, Axis, CeilDiv, Dim, DivisibleBy, Eq, Increasing, Refs, Schema, dataset
+import arraypact as ap
 
 
-@dataset
+@ap.dataset
 class Spectra:
-    raw = Axis(source=("freq_a", "freq_b"), kinds="f")
-    averaged = Axis(source="centres", kinds="f")
-    edge = Dim()
-    boundaries = Array((edge,), source="edges")
-    signal = Array((averaged,), source="data")
+    raw = ap.Axis(source=("freq_a", "freq_b"), kinds="f")
+    averaged = ap.Axis(source="centres", kinds="f")
+    edge = ap.Dim()
+    boundaries = ap.Array((edge,), source="edges")
+    signal = ap.Array((averaged,), source="data")
 
 
-r = Refs(Spectra)
+r = ap.Refs(Spectra)
 n, bins, edges = r.raw.size, r.averaged.size, r.edge.size
-Grouped = Spectra.refine(Eq(bins, CeilDiv(n, 8)), Eq(edges, bins + 1))
-Aligned = Grouped.refine(DivisibleBy(n, 4))
+Grouped = Spectra.refine(ap.Eq(bins, ap.CeilDiv(n, 8)), ap.Eq(edges, bins + 1))
+Aligned = Grouped.refine(ap.DivisibleBy(n, 4))
 answer = Aligned.infer(n, given={edges: 5})
 assert answer.status == "multiple"
 print("Two possible lengths", answer.witnesses)
 
-Full = Grouped.refine(DivisibleBy(n, 8), Eq(edges, 5))
+Full = Grouped.refine(ap.DivisibleBy(n, 8), ap.Eq(edges, 5))
 assert Full.infer(n).witnesses == ((32,),)
 fit = Spectra.refine(bins >= 4)
 print("Count requirement", Full.feeds(fit).status)
@@ -37,8 +37,8 @@ node = xr.Dataset(
     },
 )
 assert Aligned.match(node).resolution == "ambiguous"
-ascending = Full.refine(Increasing(r.raw))
-report = Schema.from_json(ascending.to_json()).match(node)
+ascending = Full.refine(ap.Increasing(r.raw))
+report = ap.Schema.from_json(ascending.to_json()).match(node)
 assert report.pending_coordinates == ("raw",)
 view = report.check_coordinates().bind()
 print("Selected frequency", view["raw"].name)

@@ -21,5 +21,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The core imports as `ArrayPact`. Versioned JSON retains the lowercase
-  `arraypact/` tags and accepts supported legacy `xrroles/` documents.
+- The core now imports as `arraypact`. Examples use `import arraypact as ap`
+  and `import arraypact_radio as apr`. Schema and conversion-plan JSON
+  formats are unchanged.

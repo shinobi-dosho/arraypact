@@ -5,12 +5,12 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
-from ArrayPact import ConversionPlan, Schema
+import arraypact as ap
 
 
 def load(name):
     source = Path(__file__).resolve().parents[1] / "schemas" / f"{name}.json"
-    return Schema.from_json(source.read_text(encoding="utf-8"))
+    return ap.Schema.from_json(source.read_text(encoding="utf-8"))
 
 
 def spectral_window():
@@ -133,7 +133,7 @@ def main():
     print("measurements", dict(view.dims), view["variance"].dtype)
     ds = mixed_block()
     path = Path(__file__).resolve().parents[1] / "schemas" / "convert.plan.json"
-    plan = ConversionPlan.from_json(path.read_text(encoding="utf-8"), ds)
+    plan = ap.ConversionPlan.from_json(path.read_text(encoding="utf-8"), ds)
     assert plan.schema == load("calibrated")
     out = plan.apply(ds)
     print("conversion", len(plan.steps), dict(plan.schema.match(out).bind().dtypes))

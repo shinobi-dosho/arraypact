@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from ArrayPact import Array, ArrayOf, Axis, Dim, DTypeVar, Schema, dataset
+from arraypact import Array, ArrayOf, Axis, Dim, DTypeVar, Schema, dataset
 
 
 def contract():
