@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
     ("script", "output"),
     [
         ("quickstart", ("channel -> bin", "other_bin")),
+        (
+            "tutorial_refinement",
+            ("((28,), (32,))", "Count requirement guaranteed", "Selected frequency freq_b"),
+        ),
         ("tutorial_related", ("RMS axes ('row',)", "factor 1000.0")),
         ("tutorial_conversion", ("complex128", "mV", "0.001")),
         ("tutorial_velocity", ("Pending coordinates", "29979.2458", "strictly")),

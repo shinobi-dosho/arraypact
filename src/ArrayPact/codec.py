@@ -15,6 +15,7 @@ FORMAT = "arraypact/v1"
 WITH_UNITS = "arraypact/v2"
 WITH_LINKS = "arraypact/v3"
 WITH_DTYPES = "arraypact/v4"
+WITH_CONSTRAINTS = "arraypact/v5"
 REGISTRY = "spectral-si/v1"
 
 
@@ -96,7 +97,14 @@ def dumps(schema: Schema) -> str:
                     k: v for k, v in (("name", ref.name), ("size", size)) if v is not None
                 }
     doc = {"format": FORMAT, "dimensions": dimensions, "roles": roles}
-    if types:
+    if schema.constraints:
+        doc.update(
+            format=WITH_CONSTRAINTS,
+            unit_variables=tables,
+            dtype_variables=types,
+            constraints=schema.constraints,
+        )
+    elif types:
         doc.update(format=WITH_DTYPES, unit_variables=tables, dtype_variables=types)
     elif any("of" in record for record in roles):
         doc.update(format=WITH_LINKS, unit_variables=tables)
@@ -151,16 +159,19 @@ def loads(document: str) -> Schema:
     """Decode only the known constructors. Missing and unknown fields are errors."""
     doc = json.loads(document, object_pairs_hook=_unique, parse_constant=_unexpected)
     version = _canonical_format(doc.get("format")) if isinstance(doc, dict) else None
-    if version not in (FORMAT, WITH_UNITS, WITH_LINKS, WITH_DTYPES):
+    constraints = version == WITH_CONSTRAINTS and doc["format"] == WITH_CONSTRAINTS
+    if version not in (FORMAT, WITH_UNITS, WITH_LINKS, WITH_DTYPES) and not constraints:
         raise ValueError("unsupported schema format")
-    with_types = version == WITH_DTYPES
-    with_links = version in (WITH_LINKS, WITH_DTYPES)
+    with_types = version == WITH_DTYPES or constraints
+    with_links = version == WITH_LINKS or with_types
     with_units = version != FORMAT
     keys = ("format", "dimensions", "roles")
     if with_units:
         keys += ("unit_variables",)
     if with_types:
         keys += ("dtype_variables",)
+    if constraints:
+        keys += ("constraints",)
     _members(doc, keys)
     if not isinstance(doc["dimensions"], dict):
         raise TypeError("expected dimensions object")
@@ -172,7 +183,9 @@ def loads(document: str) -> Schema:
             raise ValueError("expected unit variables")
         tables = {_str(k): _read_table(t) for k, t in doc["unit_variables"].items()}
     if with_types:
-        if not isinstance(doc["dtype_variables"], dict) or not doc["dtype_variables"]:
+        if not isinstance(doc["dtype_variables"], dict) or (
+            not constraints and not doc["dtype_variables"]
+        ):
             raise ValueError("expected dtype variables")
         for name, spec in doc["dtype_variables"].items():
             _members(spec, ("kinds",))
@@ -272,4 +285,11 @@ def loads(document: str) -> Schema:
         raise ValueError("unused dtype variables")
     if version == WITH_LINKS and not any(isinstance(r, Var) and r.of for r in roles):
         raise ValueError("expected at least one array link")
-    return Schema(tuple(roles))
+
+    def tree(value):
+        return tuple(map(tree, value)) if isinstance(value, list) else value
+
+    terms = tuple(map(tree, _tuple(doc["constraints"]))) if constraints else ()
+    if constraints and not terms:
+        raise ValueError("expected at least one predicate")
+    return Schema(tuple(roles), terms)

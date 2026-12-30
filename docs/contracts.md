@@ -5,9 +5,10 @@
 The `@dataset` decorator compiles a class namespace into a frozen `Schema`.
 Each `Dim` or `Axis` instance has a fresh identity. Refer to the same instance
 from all roles that share the axis. Use `Dim(name="time", size=32)` when a
-concrete name or length is part of the contract. An `Axis` adds a coordinate
-requirement and can also carry `Values` checks. `Axis.on(dim)` attaches an
-auxiliary coordinate to a dimension already declared in the class.
+concrete name or length is part of the contract. Fixed lengths accept
+nonnegative Python and NumPy integers, excluding booleans. An `Axis` adds a
+coordinate requirement and can also carry `Values` checks. `Axis.on(dim)`
+attaches an auxiliary coordinate to a dimension already declared in the class.
 
 A data role's `source` can be a physical name, a tuple of allowed names, or a
 `FromAttr` path to a name in the dataset's attributes. A role with no source
@@ -24,8 +25,17 @@ constraints.
    Inspect `explain()` when discovery leaves alternatives. `project()` limits
    the returned roles while retaining every obligation in the original schema.
 
+One fully checked candidate makes `report.validation` valid. Suppose a
+second candidate needs a coordinate read to confirm its frequency grid.
+If both select the same data variable, `report.project("data").bind()`
+can return that variable immediately. Resolving different grids still
+requires `check_coordinates()`. When every candidate needs a check,
+even a shared binding stays incomplete until one candidate passes.
+
 The bound view exposes read-only mappings of logical dimensions, physical
-sources, concrete unit spellings and symbolic dtype bindings. Access a role by
+sources, concrete unit spellings and symbolic dtype bindings. Its `sizes`
+mapping contains observed lengths of the selected fixed axes by dimension
+key and any shared `SizeRef` key. Access a role by
 subscript to obtain its xarray array or scalar attribute. Bound arrays may
 share storage with the original node. Run a fresh match after editing the data.
 
@@ -57,6 +67,89 @@ to serialize a closed table of spellings, dimensions and scales. Include each
 allowed spelling for powers as well as the base units. Compiling the table
 uses Pint. Reading the exported table only needs the core package.
 
+## Refinement and symbolic expressions
+
+`r = Refs(schema)` gives a local view of logical names. Use `r.signal.dtype`,
+`r.frequency.size` or `r.dim("channel").size`. A role's size is defined for
+one fixed axis. Use `r.role(name)` for names that collide with methods.
+Use the same view for both operands of an expression. New schemas loaded
+from JSON have independent scopes.
+
+`schema.refine(*predicates)` returns a frozen schema with every new predicate
+required on the **same candidate** as the original declarations. The original
+schema stays unchanged. The compiler rejects type errors and size conflicts
+it can prove. More involved contradictions can remain for inference or matching.
+
+| Requirement | Example |
+| --- | --- |
+| Half-open interval | `(n >= 4) & (n < 64)` |
+| Alternative shapes | `Eq(n, 1) \| ((n >= 64) & DivisibleBy(n, 8))` |
+| Finite lengths | `OneOf(n, (1, 2, 4))` |
+| Retain, discard or forbid a short group | `CeilDiv(n, 8)`, `n // 8`, `ExactDiv(n, 8)` |
+| Rectangular row count | `Eq(rows, times * baselines)` |
+| Dtype projection | `Eq(r.sigma.dtype, r.signal.dtype.real)` |
+| Inverse variance unit | `Eq(r.weight.unit, r.signal.unit ** -2)` |
+| Scale-independent units | `Eq(r.a.unit.dimension, r.b.unit.dimension)` |
+| Strict coordinate order | `Increasing(r.frequency)` or `Decreasing(r.frequency)` |
+
+Python equality compares expression structure. Use `Eq` to build a predicate
+and parenthesize comparisons before combining them with `&` or `|`. An
+expression cannot be used as a Python truth value. Integer arithmetic uses
+exact addition, subtraction and multiplication, including signed intermediate
+results. All divisors are positive integer literals. An inexact `ExactDiv`
+fails the comparison containing it, even inside a product with zero.
+The same rule applies when a dtype has no NumPy real component.
+Other alternatives can still succeed.
+
+Unit operands need a unit declaration. The original vocabulary, dimension
+and scale rules apply. Ordering needs a one-dimensional coordinate with
+declared real numeric kinds. Only `check_coordinates()` reads its values.
+Projection retains hidden obligations. Conversion plans evaluate constraints
+on the requested representation and keep coordinate checks pending.
+
+### Inference and compatibility
+
+The [channel example](tutorials/refinement.md) uses
+`schema.infer(n, given={edges: 5})`. The result projects the integer
+constraints onto the requested axis lengths. `witnesses` contains at most
+two distinct tuples in argument order. `unique` means all solutions agree on
+that tuple, `multiple` means two solutions disagree, and `impossible` means
+there is no solution. `unknown` preserves uncertainty when the search budget
+is exhausted, even if one solution has been found.
+
+Propagation uses shared dimensions and sizes, declared lengths, coordinate
+cardinalities and integer predicates. For fixed-rank arrays, roles that
+select the same array by name or by the same `FromAttr` path share lengths
+at corresponding positions. If two roles require opposite strict orders on
+the same coordinate, only a single element can satisfy both.
+
+A disjunction involving metadata or coordinate values stays with the
+matcher. Inference does not check the
+existence of the physical roles, their values or the contents of a grid.
+An inferred length can reject incompatible metadata. A required length
+that Dask has yet to determine remains pending.
+
+`producer.feeds(consumer)` checks directed acceptance at corresponding
+locations. Roles correspond by logical name unless overridden with
+`roles={"consumer_name": "producer_name"}`. This mapping preserves physical
+selectors. The check assumes the producer's guarantees hold and does not
+promise unique discovery on the actual node.
+
+| Status | Meaning |
+| --- | --- |
+| `guaranteed` | The aligned requirements follow from the producer. |
+| `disjoint` | A required property conflicts with the producer. |
+| `conditional` | The aligned size constraints admit both passing and failing assignments. |
+| `unknown` | The supported proofs cannot settle acceptance. Inspect `reason`. |
+
+Both methods operate without a dataset. They use bounds, divisibility,
+finite choices and a bounded search (default 256 states per search).
+Compatibility can return `unknown` for dynamic selectors, variadic axes,
+unmapped requirements or differing metadata relations. It also reports
+`unknown` when two members of an `ArrayOf` family are pinned to the same
+source, since no producer can satisfy that selection. Always match
+unverified input data before using it.
+
 ## Conversion plans
 
 Pass explicit target `dtypes` and `units` to `Schema.plan()`. A plan requires
@@ -64,7 +157,10 @@ one metadata interpretation and keeps strict requirements for untargeted
 symbols. It records the source names, shape, axes, observed and target
 representations, and scale factors. `plan.steps` lists the changes.
 `plan.pending_coordinates` lists checks deferred until the consumer reads
-coordinate values.
+coordinate values. If `n` is unknown, `(n >= 4) & Increasing(r.frequency)`
+blocks planning because the length is required even if the coordinate passes.
+With `(n >= 4) | Increasing(r.frequency)`, the coordinate alone can satisfy
+the requirement and planning can proceed with that check pending.
 
 The default cast requires a NumPy safe cast within the same dtype kind.
 `casting="same_kind"` opts into narrowing within a kind and marks narrowing
@@ -90,8 +186,10 @@ Compound and custom indexes need conversion outside ArrayPact.
 
 `Schema.to_json()` writes declarations as data and `Schema.from_json()` reads
 them without the original authoring module. Wire tags are lowercase
-`arraypact/v1` through `arraypact/v4`, covering structural rules, unit
-variables, related arrays and symbolic dtypes. Plans use `arraypact/plan/v1`.
+`arraypact/v1` through `arraypact/v4` for structural rules, unit variables,
+related arrays and symbolic dtypes. Schemas with predicates use
+`arraypact/v5`. Loading rechecks the inert operation tags, operand types
+and local references. Plans use `arraypact/plan/v1`.
 The reader also accepts the corresponding supported legacy `xrroles/` tags.
 Older documents retain the constraints they originally encoded.
 

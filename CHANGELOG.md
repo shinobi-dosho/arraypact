@@ -7,6 +7,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Immutable refinements with typed size, dtype, unit and coordinate predicates,
+  bounded length inference and directed schema compatibility checks.
+- Portable `arraypact/v5` documents for refined schemas. Existing declarations
+  retain their original formats.
+
 - Core schema authoring and matching for xarray Datasets and DataTree nodes, with
   symbolic axes, units, dtypes, related arrays and explicit coordinate checks.
 - Inspectable conversion plans with JSON replay for dtype casts and unit scaling.
