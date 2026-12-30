@@ -9,7 +9,7 @@ import xarray as xr
 from arraypact_radio import FlagsOf, UncertaintiesOf, WeightsOf
 from dask.callbacks import Callback
 
-from ArrayPact import Array, ArrayLink, ArrayOf, Dim, FromAttr, Schema, UnitVar, dataset
+from arraypact import Array, ArrayLink, ArrayOf, Dim, FromAttr, Schema, UnitVar, dataset
 from examples.array_of import Measurements
 from examples.portable import linked_block, load
 

@@ -4,54 +4,53 @@ import dask.array as da
 import numpy as np
 import xarray as xr
 
-from ArrayPact.matcher import DimRef
-from ArrayPact.roles import Attr, Bound, Coord, FromAttr, Schema, Var
+import arraypact as ap
 
-T, B, F, P = (DimRef(s) for s in ("time", "baseline", "spectral", "polarization"))
+T, B, F, P = (ap.DimRef(s) for s in ("time", "baseline", "spectral", "polarization"))
 VIS_DIMS = (T, B, F, P)
 
 # All names are inferred. The frequency coordinate may be auxiliary.
-Spectra = Schema(
+Spectra = ap.Schema(
     (
-        Var("signal", VIS_DIMS, "c"),
-        Var("flag", VIS_DIMS, "bu"),
-        Coord("frequency", (F,), "f"),
-        Attr("unit", ("units", "unit"), owner="frequency", allowed=("Hz",)),
+        ap.Var("signal", VIS_DIMS, "c"),
+        ap.Var("flag", VIS_DIMS, "bu"),
+        ap.Coord("frequency", (F,), "f"),
+        ap.Attr("unit", ("units", "unit"), owner="frequency", allowed=("Hz",)),
     )
 )
 
 
-def visibility_group(group: str) -> Schema:
+def visibility_group(group: str) -> ap.Schema:
     """An MSv4-style group selector for a subset of the visibility schema."""
 
     def member(key):
-        return FromAttr(("data_groups", group, key))
+        return ap.FromAttr(("data_groups", group, key))
 
-    return Schema(
+    return ap.Schema(
         (
-            Var("signal", VIS_DIMS, "c", member("correlated_data")),
-            Var("flag", VIS_DIMS, "bu", member("flag")),
-            Var("weight", VIS_DIMS, "f", member("weight")),
-            Coord("frequency", (F,), "f", "frequency"),
-            Attr("unit", "units", owner="frequency", allowed=("Hz",)),
+            ap.Var("signal", VIS_DIMS, "c", member("correlated_data")),
+            ap.Var("flag", VIS_DIMS, "bu", member("flag")),
+            ap.Var("weight", VIS_DIMS, "f", member("weight")),
+            ap.Coord("frequency", (F,), "f", "frequency"),
+            ap.Attr("unit", "units", owner="frequency", allowed=("Hz",)),
         )
     )
 
 
-A, D, C = (DimRef(s) for s in ("antenna", "direction", "correlation"))
+A, D, C = (ap.DimRef(s) for s in ("antenna", "direction", "correlation"))
 CELL = (T, F, A, D)
-GainSolutions = Schema(
+GainSolutions = ap.Schema(
     (
-        Var("signal", (*CELL, C), "c", "gains"),
-        Var("flag", CELL, "biu", "gain_flags"),
-        Coord("frequency", (F,), "f", "gain_freq"),
-        Attr("term", "NAME"),
-        Attr("kind", "TYPE"),
+        ap.Var("signal", (*CELL, C), "c", "gains"),
+        ap.Var("flag", CELL, "biu", "gain_flags"),
+        ap.Coord("frequency", (F,), "f", "gain_freq"),
+        ap.Attr("term", "NAME"),
+        ap.Attr("kind", "TYPE"),
     )
 )
 
 
-def unflagged_channel(view: Bound, index: int) -> xr.DataArray:
+def unflagged_channel(view: ap.Bound, index: int) -> xr.DataArray:
     """The examples both use zero for good samples. Flags may cover fewer axes."""
     select = {view.dims["spectral"]: index}
     data = view["signal"].isel(select)

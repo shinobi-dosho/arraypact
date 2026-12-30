@@ -6,7 +6,7 @@ from random import Random
 
 import pytest
 
-from ArrayPact import (
+from arraypact import (
     Array,
     Axis,
     CeilDiv,
@@ -23,7 +23,7 @@ from ArrayPact import (
     Var,
     dataset,
 )
-from ArrayPact._domains import Choices, Sizes
+from arraypact._domains import Choices, Sizes
 
 
 @dataset

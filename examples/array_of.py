@@ -1,19 +1,19 @@
 """Author a portable contract in Python using only generic declarations."""
 
-from ArrayPact import Array, ArrayOf, Dim, UnitVar, dataset
+import arraypact as ap
 
 from .portable import linked_block
 
 
-@dataset
+@ap.dataset
 class Measurements:
-    U = UnitVar("U", allowed=("mV", "V", "mV**2", "V**2"))
-    row, chan, corr = Dim(), Dim(), Dim()
-    data = Array((row, chan, corr), "c", units=U, source="DATA")
-    flag = ArrayOf(data, kinds="bu", source="FLAG")
-    sigma = ArrayOf(data, shared_over=(chan,), kinds="f", units=U, source="SIGMA")
-    spectrum = ArrayOf(data, dtype="real", units=U.dimension, source="SIGMA_SPECTRUM")
-    variance = ArrayOf(sigma, dtype="same", units=U**2, source="VARIANCE")
+    U = ap.UnitVar("U", allowed=("mV", "V", "mV**2", "V**2"))
+    row, chan, corr = ap.Dim(), ap.Dim(), ap.Dim()
+    data = ap.Array((row, chan, corr), "c", units=U, source="DATA")
+    flag = ap.ArrayOf(data, kinds="bu", source="FLAG")
+    sigma = ap.ArrayOf(data, shared_over=(chan,), kinds="f", units=U, source="SIGMA")
+    spectrum = ap.ArrayOf(data, dtype="real", units=U.dimension, source="SIGMA_SPECTRUM")
+    variance = ap.ArrayOf(sigma, dtype="same", units=U**2, source="VARIANCE")
 
 
 def main():

@@ -26,14 +26,14 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ArrayPact"]
+packages = ["src/arraypact"]
 
 [tool.hatch.build.targets.sdist]
 # Anchor patterns to the repo root (leading "/"); unanchored names match at any
 # depth (gitignore semantics) and would drag in nested README/LICENSE files from
 # .venv, docs/_build and the like.
 include = [
-    "/src/ArrayPact",
+    "/src/arraypact",
     "/radio",
     "/docs",
     "/examples",

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from ArrayPact import (
+from arraypact import (
     Array,
     ArrayOf,
     Axis,
@@ -191,7 +191,7 @@ def test_opposite_orders_on_aliased_coordinates_require_one_element():
 
 
 def test_declared_projections_prove_typed_requirements():
-    from ArrayPact import DTypeVar, UnitVar
+    from arraypact import DTypeVar, UnitVar
 
     @dataset
     class Noise:

@@ -2,8 +2,8 @@
 
 ArrayPact declares scientific array contracts for one xarray Dataset or
 DataTree node. The distribution and repository are named `arraypact`.
-The import is case-sensitive `ArrayPact`. The separate radio distribution
-is `arraypact-radio` and imports as `arraypact_radio`.
+In examples and tutorials, use `import arraypact as ap` for the core and
+`import arraypact_radio as apr` for the separate `arraypact-radio` distribution.
 
 Read the [organisation-wide agent conventions](https://github.com/shinobi-dosho/.github/blob/main/AGENTS.md)
 before beginning work. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for verification

@@ -1,111 +1,111 @@
 # Core API reference
 
-Import these names from `ArrayPact`. Start with `dataset` for Python
-declarations, `Schema.from_json` for a portable contract, and `Schema.match`
-or `Schema.plan` to use the resulting schema.
+Use `import arraypact as ap`. Start with `ap.dataset` for Python declarations
+or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
+`ap.Schema.plan` to work with the resulting schema.
 
 ## Author a schema
 
 ```{eval-rst}
-.. autofunction:: ArrayPact.dataset
+.. autofunction:: arraypact.dataset
 
-.. autoclass:: ArrayPact.Dim
+.. autoclass:: arraypact.Dim
    :members:
 
-.. autoclass:: ArrayPact.Axis
+.. autoclass:: arraypact.Axis
    :members:
 
-.. autoclass:: ArrayPact.Key
+.. autoclass:: arraypact.Key
 
-.. autoclass:: ArrayPact.Array
+.. autoclass:: arraypact.Array
    :members:
 
-.. autofunction:: ArrayPact.ArrayOf
+.. autofunction:: arraypact.ArrayOf
 
-.. autoclass:: ArrayPact.Values
+.. autoclass:: arraypact.Values
    :members:
 
-.. autoclass:: ArrayPact.DTypeVar
+.. autoclass:: arraypact.DTypeVar
    :members:
 
-.. autoclass:: ArrayPact.UnitVar
+.. autoclass:: arraypact.UnitVar
    :members:
 
-.. autoclass:: ArrayPact.FromAttr
+.. autoclass:: arraypact.FromAttr
 ```
 
 ## Refine a contract
 
 ```{eval-rst}
-.. autoclass:: ArrayPact.Refs
+.. autoclass:: arraypact.Refs
    :members:
 
-.. autoclass:: ArrayPact.Expr
+.. autoclass:: arraypact.Expr
    :members:
 
-.. autofunction:: ArrayPact.Eq
-.. autofunction:: ArrayPact.OneOf
-.. autofunction:: ArrayPact.CeilDiv
-.. autofunction:: ArrayPact.ExactDiv
-.. autofunction:: ArrayPact.DivisibleBy
-.. autofunction:: ArrayPact.Increasing
-.. autofunction:: ArrayPact.Decreasing
+.. autofunction:: arraypact.Eq
+.. autofunction:: arraypact.OneOf
+.. autofunction:: arraypact.CeilDiv
+.. autofunction:: arraypact.ExactDiv
+.. autofunction:: arraypact.DivisibleBy
+.. autofunction:: arraypact.Increasing
+.. autofunction:: arraypact.Decreasing
 
-.. autoclass:: ArrayPact.Inference
+.. autoclass:: arraypact.Inference
 
-.. autoclass:: ArrayPact.Compatibility
+.. autoclass:: arraypact.Compatibility
 ```
 
 ## Match and convert
 
 ```{eval-rst}
-.. autoclass:: ArrayPact.Schema
+.. autoclass:: arraypact.Schema
    :members:
 
-.. autoclass:: ArrayPact.Report
+.. autoclass:: arraypact.Report
    :members:
 
-.. autoclass:: ArrayPact.Bound
+.. autoclass:: arraypact.Bound
    :members:
 
-.. autoclass:: ArrayPact.Unit
+.. autoclass:: arraypact.Unit
    :members:
 
-.. autoclass:: ArrayPact.ConversionPlan
+.. autoclass:: arraypact.ConversionPlan
    :members:
 
-.. autoclass:: ArrayPact.ConversionStep
+.. autoclass:: arraypact.ConversionStep
    :members:
 ```
 
 ## Compiled declarations
 
 ```{eval-rst}
-.. autoclass:: ArrayPact.Var
+.. autoclass:: arraypact.Var
 
-.. autoclass:: ArrayPact.Coord
+.. autoclass:: arraypact.Coord
 
-.. autoclass:: ArrayPact.Attr
+.. autoclass:: arraypact.Attr
 
-.. autoclass:: ArrayPact.DimRef
+.. autoclass:: arraypact.DimRef
 
-.. autoclass:: ArrayPact.PackRef
+.. autoclass:: arraypact.PackRef
 
-.. autoclass:: ArrayPact.SizeRef
+.. autoclass:: arraypact.SizeRef
 
-.. autoclass:: ArrayPact.ArrayLink
+.. autoclass:: arraypact.ArrayLink
 
-.. autoclass:: ArrayPact.DTypeExpr
+.. autoclass:: arraypact.DTypeExpr
 
-.. autoclass:: ArrayPact.DTypeRule
+.. autoclass:: arraypact.DTypeRule
 
-.. autoclass:: ArrayPact.UnitExpr
+.. autoclass:: arraypact.UnitExpr
 
-.. autoclass:: ArrayPact.UnitRule
+.. autoclass:: arraypact.UnitRule
 
-.. autodata:: ArrayPact.DTypeRelation
+.. autodata:: arraypact.DTypeRelation
 
-.. autodata:: ArrayPact.Order
+.. autodata:: arraypact.Order
 
-.. autodata:: ArrayPact.Source
+.. autodata:: arraypact.Source
 ```

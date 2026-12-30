@@ -5,7 +5,7 @@ from typing import Literal
 
 import numpy as np
 
-from ArrayPact import (
+from arraypact import (
     Array,
     ArrayOf,
     Axis,
@@ -72,7 +72,8 @@ def Velocity(
 ) -> Axis:
     """A finite, signed spectral velocity vector in m/s or km/s.
 
-    Use Velocity(...).on(frequency) for a second coordinate on the frequency axis.
+    Import arraypact_radio as apr and use apr.Velocity(...).on(frequency)
+    for a second coordinate on the frequency axis.
     Optional observer and Doppler labels constrain metadata literally. This verifies
     supplied velocities and does not derive them from channel frequencies.
     """

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from arraypact_radio import QuartiCalBlock, visibility_group
+import arraypact_radio as apr
 
 from .array_of import Measurements
 from .conversion import Calibrated, Coordinates
@@ -15,8 +15,8 @@ def export(output: Path) -> None:
     """Write the eight schemas and the conversion plan to a directory."""
     output.mkdir(exist_ok=True)
     for name, schema in (
-        ("visibility", visibility_group(observer="TOPO")),
-        ("gains", QuartiCalBlock),
+        ("visibility", apr.visibility_group(observer="TOPO")),
+        ("gains", apr.QuartiCalBlock),
         ("jones", ExplicitJones),
         ("spectral_window", SpectralWindow),
         ("noise", portable_noise()),

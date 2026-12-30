@@ -1,6 +1,6 @@
 # Declare related arrays
 
-`ArrayOf` reuses a parent's ordered axes. In this dataset the flags cover
+`ap.ArrayOf` reuses a parent's ordered axes. In this dataset the flags cover
 every sample. Each row stores a single RMS uncertainty shared across the
 channel axis, so `shared_over=(channel,)` leaves only the row dimension on the
 uncertainty. This describes the stored shape. The schema also checks that the
@@ -26,23 +26,23 @@ These replacements for `flag` and `sigma` accept the same data as the generic
 example.
 
 ```python
-from ArrayPact import Array, Dim, UnitVar, dataset
-from arraypact_radio import FlagsOf, UncertaintiesOf
+import arraypact as ap
+import arraypact_radio as apr
 
 
-@dataset
+@ap.dataset
 class Measurements:
-    U = UnitVar("U", allowed=("mV", "V"))
-    row, channel = Dim(), Dim()
-    signal = Array((row, channel), "f", units=U, source="counts")
-    flag = FlagsOf(signal, kinds="b", source="mask")
-    sigma = UncertaintiesOf(
+    U = ap.UnitVar("U", allowed=("mV", "V"))
+    row, channel = ap.Dim(), ap.Dim()
+    signal = ap.Array((row, channel), "f", units=U, source="counts")
+    flag = apr.FlagsOf(signal, kinds="b", source="mask")
+    sigma = apr.UncertaintiesOf(
         signal, shared_over=(channel,), source="rms", units="compatible", dtype="same"
     )
 ```
 
 For a format that also stores integer masks, use
-`FlagsOf(signal, kinds="biu", source="mask")`. Each letter is one accepted
+`apr.FlagsOf(signal, kinds="biu", source="mask")`. Each letter is one accepted
 NumPy dtype kind. `b` is boolean, `i` is signed integer, and `u` is unsigned
-integer. `FlagsOf` defaults to `"bu"`. The consumer chooses which flag values
+integer. `apr.FlagsOf` defaults to `"bu"`. The consumer chooses which flag values
 mark bad samples.

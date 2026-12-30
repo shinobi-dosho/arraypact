@@ -8,8 +8,8 @@ import pytest
 import xarray as xr
 from dask.callbacks import Callback
 
-from ArrayPact.matcher import DimRef
-from ArrayPact.roles import Attr, Coord, FromAttr, Schema, Var
+from arraypact.matcher import DimRef
+from arraypact.roles import Attr, Coord, FromAttr, Schema, Var
 from examples.previous import (
     GainSolutions,
     Spectra,

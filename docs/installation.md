@@ -4,9 +4,12 @@ Use Python 3.12 or newer. The repository tests 3.12, 3.13 and 3.14.
 
 | Install | Import | Dependencies |
 | --- | --- | --- |
-| `arraypact` | `ArrayPact` | NumPy and xarray |
-| `arraypact[units]` | `ArrayPact` | Core and Pint for unit-aware authoring and open vocabularies |
+| `arraypact` | `arraypact` | NumPy and xarray |
+| `arraypact[units]` | `arraypact` | Core and Pint for unit-aware authoring and open vocabularies |
 | `arraypact-radio` | `arraypact_radio` | Core at the matching version and NumPy |
+
+Use `import arraypact as ap` for the core. With the radio package installed,
+use `import arraypact_radio as apr` for radio declarations.
 
 ## Use a checkout
 
@@ -41,7 +44,8 @@ Use wheels built from the same checkout so the versions agree.
 
 ## Migrate from earlier prototypes
 
-Use `ArrayPact` in Python code and `arraypact_radio` for radio declarations.
-The core accepts supported `xrroles/` schema and plan tags from older
-prototypes. Saving these documents uses lowercase `arraypact/` tags and
-preserves the wire version, role names and metadata.
+Replace imports of `ArrayPact` with `import arraypact as ap` and qualify core
+names such as `ap.Dim()` and `@ap.dataset`. Existing schema and conversion-plan
+JSON works with the lowercase package. The core accepts supported `xrroles/`
+tags from older prototypes and saves those documents with lowercase
+`arraypact/` tags, preserving the wire version, role names and metadata.

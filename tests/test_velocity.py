@@ -7,7 +7,7 @@ import pytest
 import xarray as xr
 from arraypact_radio import FlagsOf, Frequency, Velocity, velocity_mps
 
-from ArrayPact import Array, Dim, Schema, dataset
+from arraypact import Array, Dim, Schema, dataset
 from examples.portable import spectral_window
 from examples.science import SpectralWindow
 

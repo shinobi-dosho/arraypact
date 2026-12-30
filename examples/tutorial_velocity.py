@@ -1,16 +1,16 @@
 """Validate signed velocities on the frequency axis of a DataTree node."""
 
+import arraypact_radio as apr
 import numpy as np
 import xarray as xr
-from arraypact_radio import Frequency, Velocity, velocity_mps
 
-from ArrayPact import dataset
+import arraypact as ap
 
 
-@dataset
+@ap.dataset
 class SpectralWindow:
-    frequency = Frequency(source="nu")
-    velocity = Velocity(source="speed", doppler_type="radio").on(frequency)
+    frequency = apr.Frequency(source="nu")
+    velocity = apr.Velocity(source="speed", doppler_type="radio").on(frequency)
 
 
 ds = xr.Dataset(
@@ -27,8 +27,8 @@ print("Pending coordinates", report.pending_coordinates)
 
 view = report.check_coordinates().bind()
 assert view["velocity"].dims == view["frequency"].dims == ("ch",)
-np.testing.assert_allclose(velocity_mps(view), [29979.2458, 0.0, -29979.2458])
-print("Velocity in m/s", velocity_mps(view))
+np.testing.assert_allclose(apr.velocity_mps(view), [29979.2458, 0.0, -29979.2458])
+print("Velocity in m/s", apr.velocity_mps(view))
 
 bad = ds.assign_coords(speed=("ch", [29.9792458, 0.0, 0.0], ds.speed.attrs))
 rejected = SpectralWindow.match(bad).check_coordinates()

@@ -6,8 +6,8 @@ inspect dtype and unit conversions before applying them.
 
 | Distribution | Python import | Purpose |
 | --- | --- | --- |
-| `arraypact` | `ArrayPact` | Schemas, symbolic dimensions, dtype and unit constraints, and conversion plans |
-| `arraypact-radio` | `arraypact_radio` | Radio astronomy declarations and visibility and gain profiles |
+| `arraypact` | `import arraypact as ap` | Schemas, symbolic dimensions, dtype and unit constraints, and conversion plans |
+| `arraypact-radio` | `import arraypact_radio as apr` | Radio astronomy declarations and visibility and gain profiles |
 
 ## Quickstart
 
@@ -20,20 +20,19 @@ cd arraypact
 uv run --locked --no-default-groups python examples/quickstart.py
 ```
 
-One `Dim()` makes the signal and flags use the same xarray dimension.
+One `ap.Dim()` makes the signal and flags use the same xarray dimension.
 Here the schema's `channel` binds to the dataset's `bin`.
 
 ```python
+import arraypact as ap
 import xarray as xr
 
-from ArrayPact import Array, Dim, dataset
 
-
-@dataset
+@ap.dataset
 class Samples:
-    channel = Dim()
-    signal = Array((channel,), "f", source="counts")
-    flag = Array((channel,), "b", source="mask")
+    channel = ap.Dim()
+    signal = ap.Array((channel,), "f", source="counts")
+    flag = ap.Array((channel,), "b", source="mask")
 
 
 ds = xr.Dataset({"counts": ("bin", [1.0, 2.0]), "mask": ("bin", [False, True])})
