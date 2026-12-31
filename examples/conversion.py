@@ -10,7 +10,7 @@ from .portable import mixed_block
 @ap.dataset
 class Calibrated:
     T = ap.DTypeVar("T", kinds="c")
-    U = ap.UnitVar("U", allowed=("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2"))
+    U = ap.UnitVar("U", allowed=ap.unit_family("V", prefixes=("m", ""), powers=(1, 2, -2)))
     row, chan, corr = ap.Dim(), ap.Dim(), ap.Dim()
     data = ap.Array((row, chan, corr), dtype=T, units=U, source="DATA")
     model = ap.ArrayOf(data, dtype=T, units=U, source="MODEL")

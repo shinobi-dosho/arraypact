@@ -252,6 +252,20 @@ to serialize a closed table of spellings, dimensions and scales. Include each
 allowed spelling for powers as well as the base units. Compiling the table
 uses Pint. Reading the exported table only needs the core package.
 
+Use `ap.unit_family` to generate the spellings for a closed table. Include
+`""` in `prefixes` to accept the unprefixed unit. The default `powers=(1,)`
+gives just the listed scales.
+
+```python
+voltages = ap.unit_family("V", prefixes=("u", "m", "", "k"))
+U = ap.UnitVar("U", allowed=voltages)  # uV, mV, V, kV
+```
+
+For a signal with variance and inverse variance, use
+`ap.unit_family("V", prefixes=("m", ""), powers=(1, 2, -2))`. This returns
+`("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2")`. The roles still declare
+their relationships with `U`, `U**2` and `U**-2`.
+
 ## Refinement and symbolic expressions
 
 `r = ap.Refs(schema)` gives a local view of logical names. Use `r.signal.dtype`,

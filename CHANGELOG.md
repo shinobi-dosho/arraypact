@@ -7,6 +7,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ap.unit_family()` generates a tuple of allowed unit spellings from
+  prefixes and optional powers for `UnitVar`.
 - Coordinate systems with one-dimensional axes, multidimensional grids and
   auxiliary coordinates. Readers can supply evidence about matching pixel
   centres with `check_grids()`.

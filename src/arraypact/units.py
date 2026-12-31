@@ -124,8 +124,43 @@ class UnitExpr:
 def _check_relation(mode, power):
     if mode not in ("same", "compatible"):
         raise ValueError("invalid unit comparison")
+    _check_power(power)
+
+
+def _check_power(power: int) -> None:
     if type(power) is not int or not 1 <= abs(power) <= 99:
         raise ValueError("expected a nonzero unit power between -99 and 99")
+
+
+def _power_spelling(text: str, power: int) -> str:
+    if power == 1:
+        return text
+    term = text if text.isalpha() else f"({text})"
+    return f"{term}**{power}"
+
+
+def unit_family(
+    base: str, *, prefixes: tuple[str, ...] = ("",), powers: tuple[int, ...] = (1,)
+) -> tuple[str, ...]:
+    """Generate spellings for the ``allowed`` tuple of a ``UnitVar``.
+
+    For each power, prepend each prefix to the base in the given order.
+    Use ``""`` for the unprefixed spelling. Powers are nonzero integers from
+    -99 to 99. The schema compiler checks the resulting spellings with Pint.
+    """
+    if not isinstance(base, str) or not base.strip():
+        raise ValueError("expected a nonempty base unit")
+    if (
+        not isinstance(prefixes, tuple)
+        or not prefixes
+        or any(not isinstance(p, str) or (p and not p.isalpha()) for p in prefixes)
+    ):
+        raise ValueError("prefixes must be a nonempty tuple of unit prefixes")
+    if not isinstance(powers, tuple) or not powers:
+        raise ValueError("powers must be a nonempty tuple of unit powers")
+    for power in powers:
+        _check_power(power)
+    return tuple(_power_spelling(prefix + base, power) for power in powers for prefix in prefixes)
 
 
 @dataclass(frozen=True, slots=True)

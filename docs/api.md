@@ -40,6 +40,8 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 .. autoclass:: arraypact.UnitVar
    :members:
 
+.. autofunction:: arraypact.unit_family
+
 .. autoclass:: arraypact.FromAttr
 ```
 
