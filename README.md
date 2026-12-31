@@ -50,6 +50,7 @@ assert Samples.match(wrong).validation == "invalid"
 - [Declare related arrays](docs/tutorials/related.md) with per-sample flags and uncertainty shared across channels ([script](examples/tutorial_related.py)).
 - [Plan and replay a conversion](docs/tutorials/conversion.md) with shared dtypes, unit scaling, and JSON ([script](examples/tutorial_conversion.py)).
 - [Check signed velocities](docs/tutorials/velocity.md) on the frequency axis of a DataTree node ([script](examples/tutorial_velocity.py)).
+- [Share a frame and channel centres](docs/tutorials/bundle.md) across a catalogue, image and visibility dataset ([script](examples/tutorial_bundle.py)).
 
 See [installation](docs/installation.md) for development and local wheels.
 The `arraypact[units]` extra uses Pint to author schemas with unit expressions.
@@ -58,8 +59,10 @@ including schemas originally written with the radio factories.
 
 ## Scope
 
-Matching checks the structure and metadata of one node. Explicit coordinate
-checks read its coordinate vectors. Conversion plans operate on existing numeric
+Each schema matches the structure and metadata of one node. `ap.bundle`
+combines existing schemas and checks shared symbols across their nodes.
+Explicit checks read coordinate values or ask a reader for grid evidence.
+Conversion plans operate on existing numeric
 arrays and support casts within a dtype kind and multiplicative unit scaling.
 Radio profiles encode selected consumer requirements for visibility, gain and
 spectral data.

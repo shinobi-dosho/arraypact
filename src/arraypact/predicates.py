@@ -10,6 +10,8 @@ from .dtypes import real_dtype
 from .matcher import DimRef
 
 if TYPE_CHECKING:
+    from .bundle import Bundle, _Fixed, _Reference
+    from .metadata import Scalar, ValueVar
     from .roles import Schema, Var
 
 # Integer literals are leaves. All other nodes are tagged tuples of immutable operands.
@@ -26,13 +28,16 @@ _BINARY = {
 
 @dataclass(frozen=True, eq=False)
 class Refs:
-    """One local scope for references to a compiled schema's logical roles and axes.
+    """A scope for references to schema roles and axes, or to bundle members and shares.
 
     Use attribute access for ordinary names, role(name) for collisions and dim(name)
     for dimensions without a coordinate. Reuse one scope within each expression.
     """
 
-    schema: Schema
+    schema: Schema | Bundle
+
+    def __getitem__(self, name: str) -> _Role | _Axis | _Reference:
+        return self.__getattr__(name)
 
     def role(self, name: str) -> _Role:
         """Select an array or coordinate by logical role name."""
@@ -54,9 +59,11 @@ class Refs:
                         return _Axis(self, name)
         raise ValueError(f"unknown dimension {name!r}")
 
-    def __getattr__(self, name: str) -> _Role | _Axis:
+    def __getattr__(self, name: str) -> _Role | _Axis | _Reference:
         if name.startswith("_"):
             raise AttributeError(name)
+        if hasattr(self.schema, "_reference"):
+            return self.schema._reference(name)
         if any(s.role == name for s in self.schema.roles):
             return self.role(name)
         return self.dim(name)
@@ -238,8 +245,8 @@ class Expr:
         return self._op("any", other)
 
 
-def Eq(left: Expr, right: Expr | int) -> Expr:
-    """Require equal sizes, integers, dtypes, units or physical dimensions."""
+def Eq(left: Expr | _Reference, right: Expr | Scalar | ValueVar) -> Expr | _Fixed:
+    """Require equal sizes, dtypes, units or dimensions, or fix a shared bundle value."""
     return left._op("eq", right)
 
 

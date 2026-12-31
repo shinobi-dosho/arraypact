@@ -12,10 +12,19 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 .. autoclass:: arraypact.Dim
    :members:
 
+.. autoclass:: arraypact.CoordinateSystem
+   :members:
+
+.. autoclass:: arraypact.Grid
+
 .. autoclass:: arraypact.Axis
    :members:
 
+.. autoclass:: arraypact.Auxiliary
+
 .. autoclass:: arraypact.Key
+
+.. autoclass:: arraypact.ValueVar
 
 .. autoclass:: arraypact.Array
    :members:
@@ -56,6 +65,22 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 .. autoclass:: arraypact.Compatibility
 ```
 
+## Combine contracts
+
+```{eval-rst}
+.. autofunction:: arraypact.bundle
+
+.. autoclass:: arraypact.Bundle
+   :members:
+
+.. autofunction:: arraypact.Aligned
+
+.. autoclass:: arraypact.BundleReport
+   :members:
+
+.. autoclass:: arraypact.BundleBound
+```
+
 ## Match and convert
 
 ```{eval-rst}
@@ -67,6 +92,12 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 
 .. autoclass:: arraypact.Bound
    :members:
+
+.. autoclass:: arraypact.GridPair
+
+.. autoclass:: arraypact.GridView
+
+.. autoclass:: arraypact.GridResult
 
 .. autoclass:: arraypact.Unit
    :members:
@@ -86,6 +117,10 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
 .. autoclass:: arraypact.Coord
 
 .. autoclass:: arraypact.Attr
+
+.. autoclass:: arraypact.ValueRule
+
+.. autoclass:: arraypact.System
 
 .. autoclass:: arraypact.DimRef
 

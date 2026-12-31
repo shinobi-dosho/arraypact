@@ -7,10 +7,23 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Coordinate systems with one-dimensional axes, multidimensional grids and
+  auxiliary coordinates. Readers can supply evidence about matching pixel
+  centres with `check_grids()`.
+- `ap.bundle` combines existing contracts and can require the same scalar
+  metadata, axis lengths, coordinate values, grids, dtypes or units.
+  `Aligned` specifies a pairwise tolerance.
+- Radio declarations for frames, sky grids, directions, positions, UVW,
+  receptor bases, correlations, Stokes products and normalized frequency cubes.
+- Portable `arraypact/v7` schemas for coordinate systems and
+  `arraypact/bundle/v1` documents for cross-node checks.
+- `ValueVar` and `Key(bind=...)` for shared scalar metadata across dataset,
+  coordinate and data variable attributes. `Bound.symbols` exposes the resolved
+  values. Schemas with these bindings use `arraypact/v6`.
 - Immutable refinements with typed size, dtype, unit and coordinate predicates,
   bounded length inference and directed schema compatibility checks.
-- Portable `arraypact/v5` documents for refined schemas. Existing declarations
-  retain their original formats.
+- Portable `arraypact/v5` documents for refined schemas. Earlier schema
+  formats remain readable.
 
 - Core schema authoring and matching for xarray Datasets and DataTree nodes, with
   symbolic axes, units, dtypes, related arrays and explicit coordinate checks.
@@ -22,5 +35,4 @@ This project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The core now imports as `arraypact`. Examples use `import arraypact as ap`
-  and `import arraypact_radio as apr`. Schema and conversion-plan JSON
-  formats are unchanged.
+  and `import arraypact_radio as apr`.

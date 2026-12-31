@@ -1,4 +1,5 @@
 {
+  "constraints": [],
   "dimensions": {
     "frequency": {},
     "input_": {
@@ -8,7 +9,8 @@
       "size": 2
     }
   },
-  "format": "arraypact/v1",
+  "dtype_variables": {},
+  "format": "arraypact/v7",
   "roles": [
     {
       "checks": {
@@ -88,5 +90,46 @@
       "role": "matrix",
       "source": "J"
     }
-  ]
+  ],
+  "systems": [
+    {
+      "components": [
+        "value"
+      ],
+      "context": [
+        "observer"
+      ],
+      "coordinates": [
+        "frequency"
+      ],
+      "dims": [
+        "frequency"
+      ],
+      "family": "frequency",
+      "members": [],
+      "name": "frequency",
+      "properties": [],
+      "scales": [
+        [
+          "Hz",
+          1.0
+        ],
+        [
+          "kHz",
+          1000.0
+        ],
+        [
+          "MHz",
+          1000000.0
+        ],
+        [
+          "GHz",
+          1000000000.0
+        ]
+      ],
+      "vocabularies": []
+    }
+  ],
+  "unit_variables": {},
+  "value_variables": {}
 }

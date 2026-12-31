@@ -7,7 +7,7 @@ from ._domains import Choices, Sizes
 from .inference import bounds, propagate, size_rules, solve
 from .matcher import PackRef
 from .predicates import evaluate, leaves
-from .roles import Attr, Coord, FromAttr, _fixed_source, _keys
+from .roles import Attr, Coord, FromAttr, _fixed_source, _keys, _value_domains
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,51 @@ def _selectors(have, need):
     if isinstance(have, FromAttr) or isinstance(need, FromAttr):
         return "unknown"
     return _compare(_keys(have) if have is not None else (), _keys(need))
+
+
+def _attribute_values(pairs, producer, consumer):
+    """Prove both the vocabulary and the equality of mapped attribute roles."""
+    offered = _value_domains(producer.roles)
+    required = _value_domains(consumer.roles)
+    origins, common = {}, {}
+    missing = []
+    for p, c in pairs:
+        if c.bind is None:
+            values = p.allowed if p.bind is None else tuple(v for _, v in offered[p.bind.symbol])
+            status = _compare(values, c.allowed)
+        else:
+            name = c.bind.symbol
+            if p.bind is not None:
+                if p.bind.kind != c.bind.kind:
+                    missing.append(f"value kind for {c.role}")
+                domain = offered[p.bind.symbol]
+                origin = p.bind.symbol
+            elif p.allowed and all(isinstance(v, str) for v in p.allowed):
+                domain = frozenset((str, v) for v in p.allowed)
+                origin = None
+            else:
+                # Plain Key uses Python membership, which can equate True, 1 and 1.0.
+                missing.append(f"typed attribute value for {c.role}")
+                continue
+            status = _compare(domain, required[name])
+            if domain:
+                common[name] = common.get(name, domain) & domain
+                if not common[name]:
+                    return Compatibility("disjoint", f"conflicting values for {name}")
+            # Two independent producers may have the same vocabulary but choose
+            # different members. Only a shared symbol or a fixed value proves equality.
+            if len(domain) == 1:
+                origin = next(iter(domain))
+            if name in origins and (origin is None or origins[name] != origin):
+                missing.append(f"shared value {name}")
+            origins[name] = origin
+        if status == "disjoint":
+            return Compatibility("disjoint", f"conflicting attribute value for {c.role}")
+        if status == "unknown":
+            missing.append(f"attribute value for {c.role}")
+    if missing:
+        return Compatibility("unknown", ", ".join(missing))
+    return Compatibility("guaranteed", "all mapped attribute values agree")
 
 
 def _translate(term, axes, roles):
@@ -107,6 +152,26 @@ def _implied(term, domains):
     return False
 
 
+def _covers_system(offered, required, axes, names):
+    """Check the constraints that cannot be inferred from individual roles."""
+    if (
+        offered.family != required.family
+        or offered.components != required.components
+        or offered.dims != tuple(axes[k] for k in required.dims)
+        or offered.coordinates != tuple(names[k] for k in required.coordinates)
+        or offered.context != required.context
+        or offered.scales != required.scales
+        or not {names[k] for k in required.members} <= set(offered.members)
+    ):
+        return False
+    if required.vocabularies:
+        accepted = dict(required.vocabularies)
+        return bool(offered.vocabularies) and all(
+            set(labels) <= set(accepted.get(case, ())) for case, labels in offered.vocabularies
+        )
+    return True
+
+
 def compare(producer, consumer, mapping, budget):
     """Check a sufficient structural alignment, then search for integer witnesses."""
     have = {spec.role: spec for spec in producer.roles}
@@ -135,6 +200,7 @@ def compare(producer, consumer, mapping, budget):
     domains = propagate(domains, required)
     axes = {}
     missing = []
+    attributes = []
     for name, c in need.items():
         p = have.get(names[name])
         if p is None:
@@ -144,10 +210,8 @@ def compare(producer, consumer, mapping, budget):
         if isinstance(c, Attr):
             if p.owner != names.get(c.owner):
                 return Compatibility("unknown", f"different attribute owner for {name}")
-            comparisons = {
-                "attribute key": _selectors(p.keys, c.keys),
-                "attribute value": _compare(p.allowed, c.allowed),
-            }
+            comparisons = {"attribute key": _selectors(p.keys, c.keys)}
+            attributes.append((p, c))
         else:
             if any(isinstance(d, PackRef) for d in (*p.dims, *c.dims)):
                 return Compatibility("unknown", f"variadic axes on {name}")
@@ -186,6 +250,17 @@ def compare(producer, consumer, mapping, budget):
                 return Compatibility(status, f"conflicting {what} for {name}")
             if status == "unknown":
                 missing.append(f"{what} for {name}")
+
+    for system in consumer.systems:
+        if not any(_covers_system(s, system, axes, names) for s in producer.systems):
+            missing.append(f"coordinate-system requirements for {system.name}")
+
+    if attributes:
+        values = _attribute_values(attributes, producer, consumer)
+        if values.status == "disjoint":
+            return values
+        if values.status == "unknown":
+            missing.append(values.reason)
 
     for raw in consumer.constraints:
         if all(x[0] == "size" for x in leaves(raw)):

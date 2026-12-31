@@ -28,6 +28,7 @@ from .matcher import (
     match_node,
     summarize,
 )
+from .metadata import Scalar, ValueRule, literal
 from .predicates import (
     Expr,
     Refs,
@@ -40,6 +41,15 @@ from .predicates import (
     sort,
 )
 from .relations import ArrayLink, family_roots
+from .systems import (
+    GridPair,
+    GridResult,
+    System,
+    check_pairs,
+    describe_pair,
+    internal_pairs,
+    validate_systems,
+)
 from .units import Unit, UnitRule
 from .values import Values
 
@@ -47,7 +57,6 @@ if TYPE_CHECKING:
     from .compatibility import Compatibility
     from .conversion import ConversionPlan
 
-Scalar = str | int | float | bool
 Location = tuple[str, ...]
 
 
@@ -97,6 +106,62 @@ class Attr:
     keys: str | tuple[str, ...]
     owner: str | None = None
     allowed: tuple[Scalar, ...] = ()
+    bind: ValueRule | None = field(default=None, kw_only=True)
+    _choices: frozenset = field(default=frozenset(), init=False, repr=False)
+
+    def __post_init__(self):
+        if not isinstance(self.allowed, tuple) or not all(
+            isinstance(v, (str, int, float, bool)) for v in self.allowed
+        ):
+            raise ValueError("allowed values must be a tuple of scalar literals")
+        if self.bind is not None:
+            if not isinstance(self.bind, ValueRule):
+                raise TypeError("Attr.bind requires a compiled ValueRule")
+            object.__setattr__(self, "_choices", frozenset(map(literal, self.allowed)))
+
+    def _observe(self, value, location, symbols):
+        """Extend only the current candidate, retaining the first site for diagnostics."""
+        site = f"{self.role} at {_describe(location)}"
+        rule = self.bind
+        if rule is None:
+            if self.allowed and value not in self.allowed:
+                raise ValueError(f"{site}: expected one of {self.allowed!r}, got {value!r}")
+            return symbols
+        try:
+            observed = literal(value)
+        except ValueError as exc:
+            raise ValueError(f"{site}: {exc} for {rule.symbol}") from exc
+        for choices, allowed in ((rule._choices, rule.allowed), (self._choices, self.allowed)):
+            if choices and observed not in choices:
+                raise ValueError(
+                    f"{site}: {rule.symbol} expected one of {allowed!r}, got {value!r}"
+                )
+        if rule.symbol not in symbols:
+            return {**symbols, rule.symbol: (site, observed)}
+        origin, reference = symbols[rule.symbol]
+        if observed != reference:
+            raise ValueError(
+                f"{rule.symbol} conflict: {origin} = {reference[1]!r}, {site} = {value!r}"
+            )
+        return symbols
+
+
+def _value_domains(roles):
+    """Intersect each symbol's vocabulary with every local key restriction."""
+    rules, domains = {}, {}
+    for spec in roles:
+        if not isinstance(spec, Attr) or spec.bind is None:
+            continue
+        rule = spec.bind
+        name = rule.symbol
+        if rules.setdefault(name, rule) != rule:
+            raise ValueError(f"conflicting definitions for value symbol {name!r}")
+        domain = domains.setdefault(name, rule._choices)
+        if spec._choices:
+            domains[name] = domain & spec._choices if domain else spec._choices
+            if not domains[name]:
+                raise ValueError(f"{spec.role}: no allowed values for symbol {name!r}")
+    return domains
 
 
 def _keys(value: str | tuple[str, ...]) -> tuple[str, ...]:
@@ -155,6 +220,7 @@ class Bound:
 
     dtypes: Mapping[str, np.dtype] = field(default_factory=lambda: MappingProxyType({}))
     sizes: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    symbols: Mapping[str, Scalar] = field(default_factory=lambda: MappingProxyType({}))
 
     def unit_factor(self, source: str, target: str) -> float:
         """Multiply a source value by this factor to express it in the target role's units."""
@@ -172,11 +238,35 @@ class Report:
     _roles: tuple[Var | Attr, ...] = field(repr=False)
 
     _checks: tuple[Coord, ...] = ()
+    _systems: tuple[System, ...] = ()
+    grid_results: tuple[tuple[GridPair, GridResult], ...] = ()
+
+    @property
+    def pending_grids(self) -> tuple[GridPair, ...]:
+        """View pairs requiring independent reader evidence, including hidden roles."""
+        return tuple(dict.fromkeys(pair for b in self.choice.branches for pair in b.grids))
+
+    def check_grids(self, compare) -> "Report":
+        """Ask the reader about each pending pair. Unknown results remain pending."""
+        if not self.pending_grids:
+            return self
+        survivors, errors, outcomes = check_pairs(self.choice.branches, self.pending_grids, compare)
+        return replace(
+            self._select(survivors, errors), grid_results=(*self.grid_results, *outcomes)
+        )
+
+    def _select(self, branches, errors=()):
+        checks = self._checks
+        if not branches:
+            branches = (Match(self.path, MappingProxyType({}), tuple(sorted(errors)), ()),)
+            checks = ()
+        exports = tuple(RoleRef(s.role) for s in self._roles)
+        return replace(self, choice=summarize(tuple(branches), exports), _checks=checks)
 
     @cached_property
     def _proofs(self) -> Choice:
         """Keep choice metadata-only for conversion. Each deferred predicate affects one branch."""
-        if not any(branch.deferred for branch in self.choice.branches):
+        if not any(branch.deferred or branch.grids for branch in self.choice.branches):
             return self.choice
         exports = tuple(RoleRef(spec.role) for spec in self._roles)
         return summarize(self.choice.branches, exports, require_coordinates=True)
@@ -201,9 +291,12 @@ class Report:
 
     def check_coordinates(self) -> "Report":
         """Read just the requested vectors. A rejected candidate cannot supply bindings."""
+        return self._check_coordinates({})
+
+    def _check_coordinates(self, vectors):
         if not self.pending_coordinates:
             return self
-        vectors = {}
+        categories = {s.name: s for s in self._systems if s.vocabularies}
         survivors = []
         rejected = set()
         for branch in self.choice.branches:
@@ -235,6 +328,18 @@ class Report:
 
             for spec in self._checks:
                 failures.extend(check(spec.role, spec.values))
+                if spec.role in categories:
+                    system = categories[spec.role]
+                    loc = branch.bindings[RoleRef(spec.role)]
+                    attrs = self._ds.variables[loc[1]].attrs
+                    # Properties remain operative after projecting away the axis.
+                    labels = tuple(attrs[k] for k in system.context)
+                    vocabulary = dict(system.vocabularies).get(labels, ())
+                    if not vocabulary or not np.isin(vectors[loc[1]], vocabulary).all():
+                        failures.append(
+                            f"{spec.role} at {_describe(loc)}: expected labels "
+                            f"from {vocabulary} for {labels}"
+                        )
             for term in branch.deferred:
                 messages = []
                 result = resolve(term, messages)
@@ -246,16 +351,15 @@ class Report:
                 rejected.update(failures)
             else:
                 survivors.append(replace(branch, pending=tuple(pending), deferred=()))
-        if not survivors:
-            survivors.append(Match(self.path, MappingProxyType({}), tuple(sorted(rejected)), ()))
-        exports = tuple(RoleRef(spec.role) for spec in self._roles)
-        return replace(self, choice=summarize(tuple(survivors), exports), _checks=())
+        return replace(self._select(survivors, rejected), _checks=())
 
     def project(self, *roles: str) -> "Report":
         """Retain all requirements, asking for fewer public results."""
-        if not roles or not set(roles) <= {spec.role for spec in self._roles}:
+        groups = {s.name: s.coordinates for s in self._systems if len(s.coordinates) > 1}
+        requested = {role for name in roles for role in groups.get(name, (name,))}
+        if not roles or not requested <= {spec.role for spec in self._roles}:
             raise ValueError("select one or more declared roles")
-        selected = tuple(spec for spec in self._roles if spec.role in roles)
+        selected = tuple(spec for spec in self._roles if spec.role in requested)
         choice = summarize(self.choice.branches, tuple(RoleRef(s.role) for s in selected))
         return replace(self, choice=choice, _roles=selected)
 
@@ -263,6 +367,10 @@ class Report:
         lines = [f"{self.path}  validation={self.validation}, resolution={self.resolution}"]
         if self.pending_coordinates:
             lines.append("  unchecked coordinates: " + ", ".join(self.pending_coordinates))
+        for pair in self.pending_grids:
+            lines.append("  " + describe_pair(pair))
+        for pair, result in self.grid_results:
+            lines.append("  " + describe_pair(pair, result))
         for i, spec in enumerate(self._roles):
             locs = sorted({_describe(row[i]) for row in self.choice.confirmed})
             if locs:
@@ -280,6 +388,7 @@ class Report:
             raise ValueError(self.explain())
         (locations,) = self._proofs.confirmed
         sources, values, dims, units, dtypes, sizes = {}, {}, {}, {}, {}, {}
+        symbols = {}
         # A concrete array and its fixed pattern determine all its dimension bindings.
         proof = next(b for b in self.choice.branches if b.proven)
         for spec, loc in zip(self._roles, locations, strict=True):
@@ -287,6 +396,8 @@ class Report:
             if isinstance(spec, Attr):
                 owner = self._ds if len(loc) == 2 else self._ds.variables[loc[1]]
                 values[spec.role] = owner.attrs[loc[-1]]
+                if spec.bind is not None:
+                    symbols[spec.bind.symbol] = values[spec.role]
             else:
                 values[spec.role] = self._ds[loc[1]]
                 if spec.dtype is not None and spec.dtype.binds:
@@ -301,6 +412,14 @@ class Report:
                             sizes[ref.key] = int(length)
                             if isinstance(ref.size, SizeRef):
                                 sizes[ref.size.key] = int(length)
+        for system in self._systems:
+            if len(system.coordinates) > 1 and set(system.coordinates) <= values.keys():
+                values[system.name] = MappingProxyType(
+                    {
+                        c: values[r]
+                        for c, r in zip(system.components, system.coordinates, strict=True)
+                    }
+                )
         return Bound(
             self.path,
             MappingProxyType(sources),
@@ -309,6 +428,7 @@ class Report:
             MappingProxyType(units),
             MappingProxyType(dtypes),
             MappingProxyType(sizes),
+            MappingProxyType(symbols),
         )
 
 
@@ -318,6 +438,7 @@ class Schema:
 
     roles: tuple[Var | Attr, ...]
     constraints: tuple[tuple, ...] = ()
+    systems: tuple[System, ...] = field(default=(), kw_only=True)
     _scope: object = field(default_factory=object, compare=False, repr=False, kw_only=True)
     _families: tuple[tuple[str, str], ...] = field(init=False, repr=False, compare=False)
 
@@ -335,10 +456,6 @@ class Schema:
                 _keys(spec.keys)
                 if spec.owner is not None and spec.owner not in arrays:
                     raise ValueError(f"unknown attribute owner {spec.owner!r}")
-                if not isinstance(spec.allowed, tuple) or not all(
-                    isinstance(v, (str, int, float, bool)) for v in spec.allowed
-                ):
-                    raise ValueError("allowed values must be a tuple of scalar literals")
             else:
                 if (dt := spec.dtype) is not None:
                     if not isinstance(dt, DTypeRule):
@@ -374,6 +491,8 @@ class Schema:
                     _keys(spec.source.path)
                 elif spec.source is not None:
                     _keys(spec.source)
+        _value_domains(self.roles)
+        validate_systems(self.systems, self.roles)
         data = {s.role: s for s in self.roles if isinstance(s, Var) and not isinstance(s, Coord)}
         parents = {}
         for child in self.roles:
@@ -648,7 +767,7 @@ class Schema:
                     return None
             return Match(path, MappingProxyType(bindings), (), pending, tuple(deferred))
 
-        def visit(jobs, fields, locations, result):
+        def visit(jobs, fields, locations, result, symbols):
             if not jobs:
                 if not check_dtypes(locations) or (units := check_units(locations)) is False:
                     return
@@ -677,13 +796,12 @@ class Schema:
                         continue
                     if targets is not None and key == "units" and spec.owner in targets.units:
                         value = targets.units[spec.owner].spelling
-                    if spec.allowed and value not in spec.allowed:
-                        errors.add(
-                            f"{spec.role}: {_describe(loc)} expected one of "
-                            f"{spec.allowed!r}, got {value!r}"
-                        )
+                    try:
+                        branch = spec._observe(value, loc, symbols)
+                    except ValueError as exc:
+                        errors.add(str(exc))
                         continue
-                    visit(rest, fields, {**locations, spec.role: loc}, result)
+                    visit(rest, fields, {**locations, spec.role: loc}, result, branch)
                 return
 
             space = "coords" if isinstance(spec, Coord) else "data_vars"
@@ -694,14 +812,14 @@ class Schema:
                     errors.update(f"{spec.role}: {msg}" for msg in evidence.errors)
                     continue
                 if check_related(spec, name, locations):
-                    visit(rest, trial, {**locations, spec.role: (space, name)}, evidence)
+                    visit(rest, trial, {**locations, spec.role: (space, name)}, evidence, symbols)
 
         if not errors:
             jobs = [a for a in attrs if a.owner is None]
             for s in sorted(arrays, key=lambda s: (len(options[s.role]), s.role)):
                 jobs.append(s)
                 jobs.extend(a for a in attrs if a.owner == s.role)
-            visit(jobs, (), {}, match_node(ds, ()))
+            visit(jobs, (), {}, match_node(ds, ()), {})
         checks = (
             tuple(s for s in arrays if isinstance(s, Coord) and s.values is not None)
             if survivors
@@ -709,4 +827,8 @@ class Schema:
         )
         if not survivors:
             survivors.append(Match(path, MappingProxyType({}), tuple(sorted(errors)), ()))
-        return Report(path, summarize(tuple(survivors), exports), ds, self.roles, checks)
+        elif any(s.external for s in self.systems):
+            survivors = [replace(b, grids=internal_pairs(self.systems, ds, b)) for b in survivors]
+        return Report(
+            path, summarize(tuple(survivors), exports), ds, self.roles, checks, self.systems
+        )
