@@ -252,19 +252,63 @@ to serialize a closed table of spellings, dimensions and scales. Include each
 allowed spelling for powers as well as the base units. Compiling the table
 uses Pint. Reading the exported table only needs the core package.
 
-Use `ap.unit_family` to generate the spellings for a closed table. Include
-`""` in `prefixes` to accept the unprefixed unit. The default `powers=(1,)`
-gives just the listed scales.
+(unit-families)=
+### Choosing a unit family
+
+`ap.unit_family()` builds a tuple of exact spellings from **one base unit**.
+For a given power, ask whether the two unit labels alone determine a
+constant scale factor. One MHz always equals a million Hz. A frequency in
+MHz alone cannot tell you a source's redshift or velocity.
+
+| Stored quantities | Can one family describe them? | Why? |
+| --- | --- | --- |
+| Frequency in Hz, MHz and GHz | Yes | Each prefix scales Hz by a fixed factor. |
+| Velocity in m/s and km/s | Yes | 1 km/s always equals 1,000 m/s. |
+| Frequency, redshift and velocity on the same channels | No | They describe different quantities. Redshift is dimensionless. |
+| A projected baseline in m and km | Yes | Both express length. |
+| A projected baseline in m and wavelengths (λ) | No | The number of wavelengths depends on the observing frequency. |
+
+See the radio examples for [spectral coordinates](radio.md#spectral-coordinates-and-unit-families)
+and [UVW in wavelengths](radio.md#uvw-in-metres-and-wavelengths).
+
+#### Prefixes select spellings
 
 ```python
 voltages = ap.unit_family("V", prefixes=("u", "m", "", "k"))
 U = ap.UnitVar("U", allowed=voltages)  # uV, mV, V, kV
 ```
 
-For a signal with variance and inverse variance, use
-`ap.unit_family("V", prefixes=("m", ""), powers=(1, 2, -2))`. This returns
-`("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2")`. The roles still declare
-their relationships with `U`, `U**2` and `U**-2`.
+Include `""` to accept the unprefixed unit. Omitting `prefixes` gives only
+the unprefixed unit. The default `powers=(1,)` leaves each spelling as written.
+The helper does not look up aliases. For example, the table above accepts
+`uV` but excludes `µV` and `W/A`. Include any additional spellings explicitly.
+
+Listing `mV` and `V` allows either to bind `U`. Once the signal binds `U`
+to `mV`, another role using `U` must also have that scale. A role using
+`U.dimension` may supply `V`. Matching leaves the stored values unchanged.
+To rescale them, request a [conversion plan](#conversion-plans) and apply it.
+
+#### Powers describe related roles
+
+For a signal, variance and inverse variance, generate the spellings together.
+
+```python
+units = ap.unit_family("V", prefixes=("m", ""), powers=(1, 2, -2))
+U = ap.UnitVar("U", allowed=units)
+```
+
+Each power applies to every prefix. If the signal binds `U` to `mV`, these
+are the matching spellings for the three roles.
+
+| Role | Declaration | Generated spellings | Required for this signal |
+| --- | --- | --- | --- |
+| Signal | `U` | `mV`, `V` | `mV` |
+| Variance | `U**2` | `mV**2`, `V**2` | `mV**2` |
+| Inverse variance | `U**-2` | `mV**-2`, `V**-2` | `mV**-2` |
+
+The power applies to the scale too. One `mV**2` equals one millionth of
+a `V**2`. A conversion plan can rescale an existing variance. Computing
+the variance from samples is a separate scientific operation.
 
 ## Refinement and symbolic expressions
 

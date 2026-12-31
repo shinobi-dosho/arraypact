@@ -41,7 +41,8 @@ class Field:
 and `units` attributes. The sources default to `ra` and `dec`, with units
 `deg`. `apr.Position` uses `x`, `y`, `z` with a terrestrial frame
 (`apr.ITRF()` by default). `apr.UVW` uses `u`, `v`, `w` with a celestial
-frame. Both use metres by default. The grid uses the dataset frame key and
+frame. Both use metres by default. See [UVW in metres and wavelengths](#uvw-in-metres-and-wavelengths)
+for data stored in wavelength counts. The grid uses the dataset frame key and
 orders the pixel domain as `(y, x)`. The reader retains the sky mapping.
 
 `apr.FrequencyCube` accepts a normalized floating-point `image(chan, y, x)`
@@ -110,6 +111,54 @@ axis with `.on(frequency)`. `apr.frequency_hz()` and `apr.velocity_mps()` read
 values in normalized units and return NumPy arrays. The declarations check
 the supplied vectors. Doppler equations and reference-frame transformations
 belong with the producer.
+
+### Spectral coordinates and unit families
+
+Frequency, redshift and velocity can all label the same channel. Share the
+channel axis with `.on(frequency)` and give each quantity its own unit
+declaration. Here frequency and velocity each have their own
+[unit family](contracts.md#choosing-a-unit-family). The producer uses the
+literal unit spelling `"1"` for dimensionless redshift.
+
+```python
+@ap.dataset
+class Spectrum:
+    F = ap.UnitVar("F", allowed=ap.unit_family("Hz", prefixes=("", "k", "M", "G")))
+    S = ap.UnitVar("S", allowed=ap.unit_family("m/s", prefixes=("", "k")))
+    Z = ap.UnitVar("Z", allowed=("1",))
+    frequency = apr.Frequency(units=F, source="frequency")
+    velocity = apr.Velocity(units=S, source="velocity", doppler_type="radio").on(frequency)
+    redshift = ap.Axis(units=Z, kinds="f", source="redshift").on(frequency)
+```
+
+Changing MHz to Hz uses the same factor for every channel. Deriving a
+spectral line's dimensionless redshift requires its rest frequency. For
+example, a line observed at 1 GHz has redshift zero if its rest frequency
+is 1 GHz and redshift one if its rest frequency is 2 GHz.
+
+Deriving velocity also requires a choice of Doppler convention, such as
+[radio](https://docs.astropy.org/en/stable/api/astropy.units.doppler_radio.html)
+or [optical](https://docs.astropy.org/en/stable/api/astropy.units.doppler_optical.html).
+The `doppler_type="radio"` argument checks a metadata label. Neither
+`.on(frequency)` nor `check_coordinates()` verifies the Doppler equation.
+Compute or check that relationship in the code that supplies or consumes
+the coordinates.
+
+## UVW in metres and wavelengths
+
+For a projected baseline component, metres and kilometres differ by a
+fixed factor. To express the same component in wavelengths, divide its
+length by the observing wavelength. A 30 m component spans 100 wavelengths
+at 0.30 m and 200 at 0.15 m. Across a band, the [same baseline can therefore
+have different coordinates in each channel](https://www.aoc.nrao.edu/~rurvashi/DataFiles/Talk_TSIW_WideBandImaging.pdf#page=4).
+
+`apr.UVW((row,))` expects the literal label `"m"` on all three components.
+If a producer already stores wavelength counts with the label `"lambda"`,
+use `apr.UVW((row, channel), units="lambda")` for components stored over
+rows and channels. Choose the dimensions that match the supplied arrays.
+The label check supplies no wavelength or frequency information. A reader
+converting metres to wavelength counts must choose the reference frequency
+or use the individual channel frequencies before matching the result.
 
 ## Flags, weights and uncertainties
 

@@ -142,11 +142,36 @@ def _power_spelling(text: str, power: int) -> str:
 def unit_family(
     base: str, *, prefixes: tuple[str, ...] = ("",), powers: tuple[int, ...] = (1,)
 ) -> tuple[str, ...]:
-    """Generate spellings for the ``allowed`` tuple of a ``UnitVar``.
+    """Generate exact unit spellings for the ``allowed`` tuple of a ``UnitVar``.
 
-    For each power, prepend each prefix to the base in the given order.
-    Use ``""`` for the unprefixed spelling. Powers are nonzero integers from
-    -99 to 99. The schema compiler checks the resulting spellings with Pint.
+    A family starts with one base spelling. At a fixed power, changing the
+    prefix changes the scale by a constant factor. A shared scientific use
+    or coordinate axis alone does not make two units part of one family.
+    Frequency, redshift and velocity need separate declarations. Expressing
+    a baseline in wavelengths also requires the observing wavelength.
+
+    Args:
+        base: Unit spelling such as ``"Hz"`` or ``"m/s"``.
+        prefixes: Nonempty tuple of prefixes to prepend to the base.
+            Include ``""`` to keep the unprefixed spelling. The default keeps
+            only that spelling.
+        powers: Nonempty tuple of nonzero integers from -99 to 99. The
+            default ``(1,)`` leaves each spelling unchanged. Other powers
+            apply to the entire prefixed expression.
+
+    Returns:
+        A tuple in power order, then prefix order. The helper generates
+        strings without loading Pint. Schema compilation checks the spellings
+        against the unit profile. Matching requires an exact table entry.
+
+    Examples:
+        >>> import arraypact as ap
+        >>> ap.unit_family("Hz", prefixes=("", "k", "M", "G"))
+        ('Hz', 'kHz', 'MHz', 'GHz')
+        >>> ap.unit_family("m/s", prefixes=("", "k"), powers=(1, 2))
+        ('m/s', 'km/s', '(m/s)**2', '(km/s)**2')
+
+    See :ref:`unit-families` for binding and conversion examples.
     """
     if not isinstance(base, str) or not base.strip():
         raise ValueError("expected a nonempty base unit")
