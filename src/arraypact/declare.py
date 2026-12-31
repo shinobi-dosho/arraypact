@@ -9,7 +9,7 @@ from .metadata import Scalar, ValueRule, ValueVar
 from .relations import ArrayLink, DTypeRelation, check_dtype_mode
 from .roles import Attr, Coord, FromAttr, Schema, Var
 from .systems import System, names
-from .units import UnitExpr, UnitRule, UnitVar, parse_unit
+from .units import UnitExpr, UnitRule, UnitVar
 from .values import Values
 
 Source = str | tuple[str, ...] | FromAttr | None
@@ -350,6 +350,17 @@ def dataset(cls: type) -> Schema:
         part = "self" if isinstance(dtype, DTypeVar) else dtype.part
         return DTypeRule(var.name, var.kinds, part)
 
+    # Every role sharing a symbol needs the same table, regardless of declaration order.
+    powers = {}
+    for declaration in fields.values():
+        components = (
+            declaration.coordinates if isinstance(declaration, Auxiliary) else (declaration,)
+        )
+        for component in components:
+            if isinstance(component, (Axis, Array)) and isinstance(component.units, UnitExpr):
+                expr = component.units
+                powers.setdefault(expr.variable, set()).add(expr.power)
+
     unit_vars = {}
     tables = {}
 
@@ -361,7 +372,7 @@ def dataset(cls: type) -> Schema:
         if unit_vars.setdefault(var.name, var) is not var:
             raise ValueError(f"distinct unit symbols have the same name {var.name!r}")
         if var not in tables:
-            tables[var] = tuple(parse_unit(s) for s in sorted(set(var.allowed)))
+            tables[var] = var._table(powers.get(var, set()))
         return UnitRule(var.name, expr.mode, expr.power, tables[var])
 
     roles = []

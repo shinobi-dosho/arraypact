@@ -1,7 +1,7 @@
 """Bind concrete units and physical dimensions without reading array values."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cache, lru_cache
 from math import isfinite
@@ -10,6 +10,9 @@ from typing import Literal
 
 Mode = Literal["same", "compatible"]
 Dimension = tuple[tuple[str, int], ...]
+
+# Case-sensitive prefix symbols in spectral-si.txt, plus the unprefixed spelling.
+_PREFIXES = ("", "p", "n", "u", "µ", "m", "c", "k", "M", "G", "T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,10 +82,34 @@ def parse_unit(text: str) -> Unit:
 
 @dataclass(frozen=True, eq=False, slots=True)
 class UnitVar:
-    """Fresh symbol. Supplying allowed spellings compiles a portable lookup table."""
+    """Bind a unit to a fresh symbol shared by one or more roles.
+
+    Use ``UnitVar("U", base="V", prefixes=("m", ""))`` for millivolts and
+    volts. The compiler adds the powers used by roles such as ``U**2``.
+    Prefixes change the scale of one quantity. Frequency, redshift and
+    velocity need separate declarations even when they share an axis.
+    Expressing a baseline in wavelengths requires the observing wavelength.
+
+    Args:
+        name: Symbol used for binding and conversion targets.
+        allowed: Exact spellings for an irregular vocabulary, such as
+            ``("V", "W/A")``. Include all required powered spellings.
+            Mutually exclusive with ``base``.
+        base: Unit spelling such as ``"Hz"`` or ``"m/s"``. Omit both
+            ``base`` and ``allowed`` for an open vocabulary.
+        prefixes: Nonempty tuple of case-sensitive prefix symbols. Requires
+            ``base``. Include ``""`` for the unprefixed spelling. Omitting
+            ``prefixes`` keeps only the base.
+
+    Compiling a closed vocabulary requires Pint. Matching an exported
+    closed table uses exact spellings and needs only the core package.
+    See :ref:`unit-prefixes` for binding and conversion examples.
+    """
 
     name: str
     allowed: tuple[str, ...] = ()
+    base: str | None = field(default=None, kw_only=True)
+    prefixes: tuple[str, ...] | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.isidentifier():
@@ -91,6 +118,34 @@ class UnitVar:
             not isinstance(v, str) or not v.strip() for v in self.allowed
         ):
             raise ValueError("allowed units must be a tuple of spellings")
+
+        if self.base is None:
+            if self.prefixes is not None:
+                raise ValueError("unit prefixes require a base")
+        elif not isinstance(self.base, str) or not self.base.strip():
+            raise ValueError("expected a nonempty base unit")
+        elif self.allowed:
+            raise ValueError("choose either base or allowed units")
+        if self.prefixes is not None and (
+            not isinstance(self.prefixes, tuple)
+            or not self.prefixes
+            or any(not isinstance(p, str) or p not in _PREFIXES for p in self.prefixes)
+        ):
+            raise ValueError(f"expected a nonempty tuple of unit prefixes from {_PREFIXES!r}")
+
+    @property
+    def spellings(self) -> tuple[str, ...]:
+        """Declared spellings before role powers, or an empty tuple for an open vocabulary."""
+        if self.base is None:
+            return self.allowed
+        return tuple(prefix + self.base for prefix in self.prefixes or ("",))
+
+    def _table(self, powers: set[int]) -> tuple[Unit, ...]:
+        spellings = set(self.spellings)
+        if self.base is not None:
+            parse_unit(self.base)
+            spellings.update(_power_spelling(s, power) for s in self.spellings for power in powers)
+        return tuple(parse_unit(s) for s in sorted(spellings))
 
     @property
     def dimension(self) -> "UnitExpr":
@@ -126,6 +181,14 @@ def _check_relation(mode, power):
         raise ValueError("invalid unit comparison")
     if type(power) is not int or not 1 <= abs(power) <= 99:
         raise ValueError("expected a nonzero unit power between -99 and 99")
+
+
+def _power_spelling(text: str, power: int) -> str:
+    if power == 1:
+        return text
+    if not text.isalpha() and not re.fullmatch(r"\([^()]+\)", text):
+        text = f"({text})"
+    return f"{text}**{power}"
 
 
 @dataclass(frozen=True, slots=True)

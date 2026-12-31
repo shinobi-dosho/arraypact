@@ -10,7 +10,7 @@ import xarray as xr
 
 from .dtypes import real_dtype
 from .roles import Schema, Var
-from .units import Unit, UnitRule
+from .units import Unit, UnitRule, _power_spelling
 
 
 def _numeric(value):
@@ -30,8 +30,7 @@ def _unit_target(rule: UnitRule, text: str) -> Unit:
     base = rule.read(text)
     if rule.power == 1:
         return base
-    term = text if text.isalpha() else f"({text})"
-    spelling = f"{term}**{rule.power}"
+    spelling = _power_spelling(text, rule.power)
     expected = Unit(
         spelling, tuple((k, n * rule.power) for k, n in base.dimension), base.scale**rule.power
     )

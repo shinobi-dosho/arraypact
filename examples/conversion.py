@@ -10,7 +10,7 @@ from .portable import mixed_block
 @ap.dataset
 class Calibrated:
     T = ap.DTypeVar("T", kinds="c")
-    U = ap.UnitVar("U", allowed=("mV", "V", "mV**2", "V**2", "mV**-2", "V**-2"))
+    U = ap.UnitVar("U", base="V", prefixes=("m", ""))
     row, chan, corr = ap.Dim(), ap.Dim(), ap.Dim()
     data = ap.Array((row, chan, corr), dtype=T, units=U, source="DATA")
     model = ap.ArrayOf(data, dtype=T, units=U, source="MODEL")
@@ -24,8 +24,8 @@ class Calibrated:
 @ap.dataset
 class Coordinates:
     F = ap.DTypeVar("F", kinds="f")
-    H = ap.UnitVar("H", allowed=("Hz", "MHz"))
-    S = ap.UnitVar("S", allowed=("km/s", "m/s"))
+    H = ap.UnitVar("H", base="Hz", prefixes=("", "M"))
+    S = ap.UnitVar("S", base="m/s", prefixes=("k", ""))
     frequency = apr.Frequency(dtype=F, units=H, source="frequency")
     velocity = apr.Velocity(dtype=F, units=S, source="velocity", doppler_type="radio").on(frequency)
 

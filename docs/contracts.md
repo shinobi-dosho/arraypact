@@ -247,10 +247,76 @@ relationships between signal, weights and RMS values belong in the consumer.
 
 The optional Pint-backed `spectral-si/v1` profile admits a small vocabulary of
 multiplicative units, prefixes, products, divisions and integer powers. It
-treats angle as a separate dimension. Set `allowed=(...)` on a unit variable
-to serialize a closed table of spellings, dimensions and scales. Include each
-allowed spelling for powers as well as the base units. Compiling the table
-uses Pint. Reading the exported table only needs the core package.
+treats angle as a separate dimension. Compiling a closed table uses Pint.
+Reading the exported table only needs the core package.
+
+(unit-prefixes)=
+### Choosing a base unit and prefixes
+
+Use `base` and `prefixes` to specify the exact scales a contract accepts.
+
+```python
+U = ap.UnitVar("U", base="V", prefixes=("u", "m", "", "k", "M"))
+```
+
+This accepts `uV`, `mV`, `V`, `kV` and `MV`. Prefixes are case-sensitive.
+One megavolt (`MV`) equals one billion millivolts (`mV`). The supported
+symbols are `p`, `n`, `u`, `µ`, `m`, `c`, `k`, `M`, `G` and `T`. Include `""`
+for the unprefixed unit. With `base="V"` alone, only `V` is accepted.
+For a compound spelling the prefix goes at the start, so `base="m/s"`
+with `prefixes=("", "k")` accepts `m/s` and `km/s`.
+
+Ask whether the two unit labels alone determine a constant scale factor.
+One MHz always equals a million Hz. A frequency in MHz alone cannot tell
+you a source's redshift or velocity.
+
+| Stored quantities | One base with prefixes? | Why? |
+| --- | --- | --- |
+| Frequency in Hz, MHz and GHz | Yes | Each prefix scales Hz by a fixed factor. |
+| Velocity in m/s and km/s | Yes | 1 km/s always equals 1,000 m/s. |
+| Frequency, redshift and velocity on the same channels | No | They describe different quantities. Redshift is dimensionless. |
+| A projected baseline in m and km | Yes | Both express length. |
+| A projected baseline in m and wavelengths (λ) | No | The number of wavelengths depends on the observing frequency. |
+
+See the radio examples for [spectral coordinates](radio.md#spectral-coordinates-and-unit-prefixes)
+and [UVW in wavelengths](radio.md#uvw-in-metres-and-wavelengths).
+
+#### Exact spellings and shared scales
+
+The voltage example accepts `uV` but excludes the equivalent spelling
+`µV` because only `"u"` was listed. For irregular spellings use
+`ap.UnitVar("U", allowed=("V", "W/A"))`. Supply either `allowed` or
+`base` with optional `prefixes`. Omitting both keeps the vocabulary open.
+
+Listing `mV` and `V` allows either to bind `U`. Once the signal binds `U`
+to `mV`, another role using `U` must also have that scale. A role using
+`U.dimension` may supply `V`. Matching leaves the stored values unchanged.
+To rescale them, request a [conversion plan](#conversion-plans) and apply it.
+
+#### Powers describe related roles
+
+Declare the base and prefixes once. The compiler includes the powers
+that the roles use, even when a powered role appears first.
+
+```python
+@ap.dataset
+class Measurements:
+    U = ap.UnitVar("U", base="V", prefixes=("m", ""))
+    row = ap.Dim()
+    signal = ap.Array((row,), "f", source="signal", units=U)
+    variance = ap.ArrayOf(signal, source="variance", units=U**2)
+    weight = ap.ArrayOf(signal, source="weight", units=U**-2)
+```
+
+The three roles share one table containing `mV`, `V`, `mV**2`, `V**2`,
+`mV**-2` and `V**-2`. A direct `U` can bind any entry in that table.
+Related roles constrain which bindings work together. If the signal binds
+`U` to `mV`, the variance must use `mV**2` and the weight must use `mV**-2`.
+With an explicit `allowed` tuple, include all powered spellings yourself.
+
+The power applies to the scale too. One `mV**2` equals one millionth of
+a `V**2`. A conversion plan can rescale an existing variance. Computing
+the variance from samples is a separate scientific operation.
 
 ## Refinement and symbolic expressions
 

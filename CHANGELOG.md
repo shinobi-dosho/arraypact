@@ -7,6 +7,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `UnitVar` accepts a base unit and prefixes, with powered spellings derived
+  from the declared roles. Use `allowed=` for explicit lists of spellings.
 - Coordinate systems with one-dimensional axes, multidimensional grids and
   auxiliary coordinates. Readers can supply evidence about matching pixel
   centres with `check_grids()`.

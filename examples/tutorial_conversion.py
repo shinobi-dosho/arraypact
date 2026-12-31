@@ -9,7 +9,7 @@ import arraypact as ap
 @ap.dataset
 class Voltages:
     T = ap.DTypeVar("T", kinds="c")
-    U = ap.UnitVar("U", allowed=("mV", "V"))
+    U = ap.UnitVar("U", base="V", prefixes=("m", ""))
     channel = ap.Dim()
     signal = ap.Array((channel,), dtype=T, units=U, source="data")
     sigma = ap.ArrayOf(signal, dtype=T.real, units=U, source="rms")
