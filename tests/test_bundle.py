@@ -107,6 +107,27 @@ def test_symbol_cannot_shadow_an_axis_in_a_bundle_or_document():
         ap.Bundle.from_json(json.dumps(doc))
 
 
+@pytest.mark.parametrize("name", ["unit", "dtype", "size"])
+def test_native_axis_properties_are_reserved_in_declarations_and_json(name):
+    def contract(prop):
+        @ap.dataset
+        class Samples:
+            x = ap.Axis(
+                source="v",
+                attrs=(ap.Key("label", bind=ap.ValueVar()),),
+                properties=((prop, "label"),),
+            )
+
+        return Samples
+
+    with pytest.raises(ValueError, match=f"reserved.*{name}"):
+        contract(name)
+    doc = json.loads(contract("instrument").to_json())
+    doc["systems"][0]["properties"][0][0] = name
+    with pytest.raises(ValueError, match=f"reserved.*{name}"):
+        ap.Schema.from_json(json.dumps(doc))
+
+
 def test_exact_frequency_shares_preserve_adjacent_values_and_tolerance_boundaries():
     pair = ap.bundle(a=Spectrum, b=Spectrum)
     r = ap.Refs(pair)

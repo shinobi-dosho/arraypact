@@ -55,7 +55,9 @@ class System:
             if type(pairs) is not tuple or any(type(p) is not tuple or len(p) != 2 for p in pairs):
                 raise TypeError("expected immutable pairs")
         names(tuple(k for k, _ in self.properties), "property", empty=True)
-        for _, symbol in self.properties:
+        for prop, symbol in self.properties:
+            if prop in ("unit", "dtype", "size"):
+                raise ValueError(f"reserved coordinate property {prop!r} on {self.name}")
             names((symbol,), "symbol")
         names(tuple(k for k, _ in self.scales), "unit", empty=True)
         for _, scale in self.scales:

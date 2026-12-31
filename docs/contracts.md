@@ -194,7 +194,10 @@ handles names that collide with methods, for example `refs["role"]`.
 Give a value symbol a different name from a role or coordinate system in
 the same member. An ambiguous reference such as `refs.a.frequency` raises
 an error. A qualified property such as `refs.a.frequency.frame` still
-selects the frame.
+selects the frame. The property names `unit`, `dtype` and `size` are reserved
+for the native unit, data type and dimension length. Choose a distinct
+logical name for custom metadata, even when the attribute key is `unit`.
+
 `bundle.share(...)` links only the references in each named group.
 `bundle.refine(ap.Eq(...))` can fix a shared value or length.
 `ap.Aligned(..., atol=...)` compares a pair in its common unit. Approximate
