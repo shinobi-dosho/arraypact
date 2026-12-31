@@ -56,6 +56,12 @@ def _resolve(member, schema, role, prop=None):
             return _Slot(member, symbol, "value", symbols[symbol])
     if prop is None:
         if role in symbols:
+            same_binding = isinstance(var, Attr) and var.bind == symbols[role]
+            if system is not None or (var is not None and not same_binding):
+                raise ValueError(
+                    f"ambiguous reference {member}.{role}: a value symbol shares this name "
+                    "with a role or coordinate system"
+                )
             return _Slot(member, role, "value", symbols[role])
         if isinstance(var, Attr) and var.bind:
             return _Slot(member, var.bind.symbol, "value", var.bind)
@@ -376,24 +382,28 @@ class _Row:
     missing: tuple[str, ...]
 
 
-def _same_coordinates(left, right, atol):
-    """Avoid promoting large integer coordinates to inexact floating point."""
+def _same_coordinates(left, right, left_scale, right_scale, atol):
+    """Compare stored numbers without first rounding their scaled representations."""
     kinds = {left.dtype.kind, right.dtype.kind}
-    if kinds <= set("iuf") and kinds & set("iu"):
-        if atol or np.result_type(left, right).kind == "f":
-            if "f" in kinds and not (np.isfinite(left).all() and np.isfinite(right).all()):
-                return False
+    if not kinds <= set("iuf"):
+        return np.array_equal(left, right)
+    # Direct equality is safe unless NumPy would promote integers to floating point.
+    promote_int = kinds & set("iu") and np.result_type(left, right).kind == "f"
+    if left_scale == right_scale and not atol and not promote_int:
+        return np.array_equal(left, right)
+    if "f" in kinds and not (np.isfinite(left).all() and np.isfinite(right).all()):
+        return False
 
-            # Both signed/unsigned comparisons and allclose can round away one step.
-            def exact(x):
-                return int(x) if isinstance(x, Integral) else Fraction(*x.as_integer_ratio())
+    def exact(x):
+        return int(x) if isinstance(x, Integral) else Fraction(*x.as_integer_ratio())
 
-            return all(
-                abs(exact(a) - exact(b)) <= atol for a, b in zip(left.flat, right.flat, strict=True)
-            )
-    if atol:
-        return np.allclose(left, right, atol=atol, rtol=0)
-    return np.array_equal(left, right)
+    # Even a shared scale can merge adjacent floats before a tolerance comparison.
+    x_scale, y_scale = Fraction(left_scale or 1), Fraction(right_scale or 1)
+    limit = Fraction(atol)
+    return all(
+        abs(exact(x) * x_scale - exact(y) * y_scale) <= limit
+        for x, y in zip(left.flat, right.flat, strict=True)
+    )
 
 
 def _candidate(bundle, reports, branches):
@@ -633,11 +643,7 @@ class BundleReport:
             cache = caches[v.member]
             if v.source not in cache:
                 cache[v.source] = self._reports[v.member]._ds.variables[v.source].to_numpy()
-            a = cache[v.source]
-            if v.factor is None:
-                return a
-            with np.errstate(over="ignore", invalid="ignore"):
-                return np.asarray(a, dtype=np.result_type(a.dtype, np.float64)) * v.factor
+            return cache[v.source]
 
         def compare(label, items, atol):
             first = vector(items[0])
@@ -646,10 +652,10 @@ class BundleReport:
                 if (item.factor is not None or atol) and not (
                     np.isfinite(other).all() and np.isfinite(first).all()
                 ):
-                    return f"{label}: nonfinite normalized coordinate in {items[0]} or {item}"
+                    return f"{label}: nonfinite coordinate in {items[0]} or {item}"
                 if first.shape != other.shape:
                     return f"{label}: coordinate shapes differ for {items[0]} and {item}"
-                if not _same_coordinates(first, other, atol):
+                if not _same_coordinates(first, other, items[0].factor, item.factor, atol):
                     return f"{label}: ordered coordinates differ for {items[0]} and {item}"
             return None
 

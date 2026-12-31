@@ -153,12 +153,8 @@ class Axis(Dim, Grid):
         """Attach this coordinate to an existing dimension without adding an axis."""
         if not isinstance(dimension, Dim):
             raise TypeError("a coordinate must refer to a dimension symbol")
-        if self.name is not None and self.name != dimension.name:
-            raise ValueError("declare the dimension name on the shared axis")
-        if self.size is not None and self.size != dimension.size:
-            raise ValueError("declare the dimension size on the shared axis")
         return Auxiliary(
-            (_physical(dimension),), self.components, (self,), family=self.family, frame=self.frame
+            (dimension,), self.components, (self,), family=self.family, frame=self.frame
         )
 
 
@@ -188,6 +184,11 @@ class Auxiliary(CoordinateSystem):
             or not all(isinstance(c, Axis) for c in self.coordinates)
         ):
             raise TypeError("each component requires an Axis declaration")
+        for coord in self.coordinates:
+            if coord.name is not None and (self.ndim != 1 or coord.name != self.dimension.name):
+                raise ValueError("declare the dimension name on the shared axis")
+            if coord.size is not None and (self.ndim != 1 or coord.size != self.dimension.size):
+                raise ValueError("declare the dimension size on the shared axis")
 
     @property
     def coordinate(self) -> Axis:
@@ -219,7 +220,9 @@ class Array:
     dtype: DTypeVar | DTypeExpr | DTypeRelation | None = field(default=None, kw_only=True)
     attrs: tuple[Key, ...] = field(default=(), kw_only=True)
 
-    _grids: tuple[Grid, ...] = field(default=(), init=False, repr=False)
+    # Retain the declared axes so dataclasses.replace can reconstruct grid membership.
+    _dims: tuple[Dim, ...] = field(init=False, repr=False)
+    _grids: tuple[Grid, ...] = field(init=False, repr=False)
 
     def __post_init__(self):
         dims = _expand(self.axes)
@@ -241,8 +244,8 @@ class Array:
                 ):
                     raise ValueError("use all named grid axes or the whole grid")
         object.__setattr__(self, "_grids", grids)
-        object.__setattr__(self, "axes", dims)
-        if len(set(self.axes)) != len(self.axes):
+        object.__setattr__(self, "_dims", dims)
+        if len(set(dims)) != len(dims):
             raise ValueError("array repeats a dimension symbol")
         if self.units is not None and not isinstance(self.units, (UnitVar, UnitExpr)):
             raise TypeError("array units must be a UnitVar or unit expression")
@@ -283,11 +286,11 @@ def ArrayOf(
         or len(set(shared_over)) != len(shared_over)
     ):
         raise ValueError("shared_over must be a tuple of distinct dimensions")
-    if not set(shared_over).issubset(parent.axes):
+    if not set(shared_over).issubset(parent._dims):
         raise ValueError("dependent arrays can only be shared over axes of their signal")
     if not isinstance(kinds, str):
         raise TypeError("expected dtype kind codes as a string")
-    axes = tuple(d for d in parent.axes if d not in shared_over)
+    axes = tuple(d for d in parent._dims if d not in shared_over)
     return _RelatedArray(axes, kinds, source, units, parent=parent, dtype=dtype, attrs=attrs)
 
 
@@ -431,12 +434,13 @@ def dataset(cls: type) -> Schema:
             if len(coords) > 1 and any(c.context or c.scales or c.vocabularies for c in coords):
                 raise ValueError("comparison tables require one component")
             if (
-                len(coords) > 1
+                declaration.components != ("value",)
+                or declaration.family != "axis"
+                or len(dims) != 1
                 or properties
                 or coord.scales
                 or coord.context
                 or coord.vocabularies
-                or declaration.family not in ("axis", "auxiliary")
             ):
                 systems.append(
                     System(
@@ -465,7 +469,7 @@ def dataset(cls: type) -> Schema:
                 for role, a in fields.items()
                 if isinstance(a, Array)
                 and declaration in a._grids
-                and set(declaration.dims) <= set(a.axes)
+                and set(declaration.dims) <= set(a._dims)
             )
             systems.append(
                 System(
@@ -480,9 +484,9 @@ def dataset(cls: type) -> Schema:
         elif isinstance(declaration, Array):
             if any(g not in grid_names for g in declaration._grids):
                 raise ValueError(f"{name}: undeclared grid")
-            if any(d not in symbols for d in declaration.axes):
+            if any(d not in symbols for d in declaration._dims):
                 raise ValueError(f"{name}: undeclared dimension symbol")
-            used.update(declaration.axes)
+            used.update(declaration._dims)
             link = None
             dtype = declaration.dtype
             if isinstance(declaration, _RelatedArray):
@@ -498,7 +502,7 @@ def dataset(cls: type) -> Schema:
             roles.append(
                 Var(
                     name,
-                    tuple(symbols[d] for d in declaration.axes),
+                    tuple(symbols[d] for d in declaration._dims),
                     declaration.kinds,
                     declaration.source,
                     units=compile_units(declaration.units),

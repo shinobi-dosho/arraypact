@@ -87,6 +87,92 @@ def spectrum(values, units="MHz", observer="LSRK", dim="c"):
     )
 
 
+def test_symbol_cannot_shadow_an_axis_in_a_bundle_or_document():
+    @ap.dataset
+    class Channels:
+        freq = apr.Frequency(
+            source="nu", frame=ap.ValueVar("freq", kind="spectral_frame", allowed=("LSRK",))
+        )
+
+    pair = ap.bundle(a=Channels, b=Channels)
+    r = ap.Refs(pair)
+    frames = pair.share(observer=(r.a.freq.frame, r.b.freq.frame))
+    a, b = spectrum([100.0], "Hz"), spectrum([900.0], "Hz")
+    assert frames.match(a=a, b=b).check_coordinates().bind().observer == "LSRK"
+    with pytest.raises(ValueError, match=r"ambiguous.*a\.freq"):
+        pair.share(channels=(r.a.freq, r.b.freq))
+    doc = json.loads(frames.to_json())
+    doc["groups"][0]["paths"] = [["a", "freq"], ["b", "freq"]]
+    with pytest.raises(ValueError, match=r"ambiguous.*a\.freq"):
+        ap.Bundle.from_json(json.dumps(doc))
+
+
+def test_exact_frequency_shares_preserve_adjacent_values_and_tolerance_boundaries():
+    pair = ap.bundle(a=Spectrum, b=Spectrum)
+    r = ap.Refs(pair)
+    exact = pair.share(f=(r.a.freq, r.b.freq))
+    a = spectrum([91.32])
+    b = spectrum([np.nextafter(91.32, np.inf)])
+    assert exact.match(a=a, b=b).check_coordinates().validation == "invalid"
+    gap_hz = float(np.spacing(91.32) * 1e6)
+    for limit, expected in [(float(np.nextafter(gap_hz, 0)), "invalid"), (gap_hz, "valid")]:
+        near = pair.refine(apr.Aligned(r.a.freq, r.b.freq, atol=limit))
+        assert near.match(a=a, b=b).check_coordinates().validation == expected
+
+    # The rounded Hz representation cannot identify which MHz value was supplied.
+    hz = spectrum([91_320_000.0], "Hz")
+    near = pair.refine(apr.Aligned(r.a.freq, r.b.freq, atol=gap_hz))
+    for original in (a, b):
+        assert exact.match(a=original, b=hz).check_coordinates().validation == "invalid"
+        assert near.match(a=original, b=hz).check_coordinates().validation == "valid"
+
+
+@pytest.mark.parametrize("unit, value", [("s", 2**53), ("min", 2**53), ("min", 2**53 + 1)])
+def test_scaled_integer_comparison_preserves_each_tick(unit, value):
+    @ap.dataset
+    class Clock:
+        t = ap.Axis(source="t", kinds="iu", scales=(("s", 1.0), ("min", 60.0)))
+
+    def ticks(n, label):
+        return xr.Dataset(coords={"t": ("i", [n], {"units": label})})
+
+    pair = ap.bundle(a=Clock, b=Clock)
+    r = ap.Refs(pair)
+    exact = pair.share(time=(r.a.t, r.b.t))
+    near = pair.refine(ap.Aligned(r.a.t, r.b.t, atol=1))
+    a = ticks(value, unit)
+    seconds = value * (60 if unit == "min" else 1)
+    assert exact.match(a=a, b=ticks(seconds, "s")).check_coordinates().validation == "valid"
+    b = ticks(seconds + 1, "s")
+    assert exact.match(a=a, b=b).check_coordinates().validation == "invalid"
+    assert near.match(a=a, b=b).check_coordinates().validation == "valid"
+    assert near.match(a=a, b=ticks(seconds + 2, "s")).check_coordinates().validation == "invalid"
+
+
+@pytest.mark.parametrize("auxiliary", [False, True])
+def test_single_component_names_survive_compilation_and_loading(auxiliary):
+    def contract(component):
+        @ap.dataset
+        class Samples:
+            if auxiliary:
+                d = ap.Dim()
+                x = ap.Auxiliary((d,), (component,), (ap.Axis(source="v"),))
+            else:
+                x = ap.Axis(source="v", components=(component,))
+
+        return ap.Schema.from_json(Samples.to_json())
+
+    pair = ap.bundle(a=contract("distance"), b=contract("time"))
+    r = ap.Refs(pair)
+    with pytest.raises(TypeError, match="incompatible coordinate systems"):
+        pair.share(common=(r.a.x, r.b.x))
+    same = ap.bundle(a=contract("distance"), b=contract("distance"))
+    r = ap.Refs(same)
+    ds = xr.Dataset(coords={"v": ("x", [1.0, 2.0])})
+    bound = same.share(common=(r.a.x, r.b.x)).match(a=ds, b=ds).check_coordinates().bind()
+    assert tuple(x.name for x in bound.common) == ("v", "v")
+
+
 def test_frequency_order_unit_conversion_size_and_pairwise_tolerance():
     b = ap.bundle(a=Spectrum, b=Spectrum)
     r = ap.Refs(b)

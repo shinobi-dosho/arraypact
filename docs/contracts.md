@@ -124,7 +124,13 @@ records on `Schema.systems`.
   a coordinate array. Its `source` may differ from the dimension name.
 - `ap.Auxiliary` locates samples on existing dimensions. A pair of angles
   can describe one direction on the scalar domain `()`, or many directions
-  on `(source,)`. Index the bound role by component to retrieve its arrays.
+  on `(source,)`. A component with a fixed dimension name or size requires a
+  single domain dimension with the same constraint, just as for `Axis.on()`.
+  Index a multicomponent bound role by component to retrieve its arrays.
+
+Component names participate in system comparisons even for a single
+component. For example, `ap.Axis(components=("distance",))` cannot share
+an axis with `ap.Axis(components=("time",))`.
 
 ```python
 @ap.dataset
@@ -138,7 +144,9 @@ class Products:
     mask = ap.ArrayOf(restored, shared_over=(channel,), source="mask", kinds="b")
 ```
 
-Both array spellings associate their views with `sky`. The mask inherits
+Both array spellings associate their views with `sky`. The array keeps its
+declared axes, so `dataclasses.replace(restored, source="other")` retains
+the same grid. The mask inherits
 that relationship because both sky dimensions survive. A row obtained by
 omitting one of the sky dimensions loses the full-grid requirement. Two
 different grids can share physical dimensions. Using bare dimensions in an
@@ -183,10 +191,19 @@ ArrayPact performs no reprojection, interpolation or frame transformation.
 `ap.bundle(a=A, b=B)` retains both local scopes. Use `ap.Refs(bundle)` to
 select member roles, system properties and scalar symbols. Subscript syntax
 handles names that collide with methods, for example `refs["role"]`.
+Give a value symbol a different name from a role or coordinate system in
+the same member. An ambiguous reference such as `refs.a.frequency` raises
+an error. A qualified property such as `refs.a.frequency.frame` still
+selects the frame.
 `bundle.share(...)` links only the references in each named group.
 `bundle.refine(ap.Eq(...))` can fix a shared value or length.
 `ap.Aligned(..., atol=...)` compares a pair in its common unit. Approximate
 agreement cannot establish an equality shared by a third member.
+
+Exact sharing compares stored coordinate values at their declared scales.
+ArrayPact preserves differences that could disappear if both vectors were
+rounded to a common floating-point representation. Use `Aligned` with an
+explicit tolerance in the common unit when the inputs were rounded independently.
 
 Pass one dataset or DataTree node per member to `match()`. The matcher tests
 complete combinations of local candidates, retaining only jointly possible

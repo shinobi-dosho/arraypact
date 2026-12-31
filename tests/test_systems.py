@@ -1,6 +1,7 @@
 """Coordinate declarations preserve domain membership, frame evidence and laziness."""
 
 import json
+from dataclasses import replace
 
 import arraypact_radio as apr
 import dask.array as da
@@ -98,6 +99,46 @@ def test_grid_axes_are_distinct_from_grid_ownership():
         @ap.dataset
         class Bad:
             data = ap.Array((sky,))
+
+
+@pytest.mark.parametrize("projected", [False, True])
+def test_replacing_a_source_preserves_grid_membership(projected):
+    @ap.dataset
+    class Images:
+        sky = apr.CelestialGrid(frame="ICRS")
+        first = ap.Array((sky.y, sky.x) if projected else (sky,), source="a")
+        second = replace(first, source="b")
+
+    ds = xr.Dataset({k: (("y", "x"), np.ones((2, 3))) for k in "ab"}, attrs={"frame": "ICRS"})
+    report = ap.Schema.from_json(Images.to_json()).match(ds)
+    assert report.validation == "incomplete"
+    (pair,) = report.pending_grids
+    assert (pair.left.source, pair.right.source) == ("a", "b")
+    assert report.check_grids(lambda p: ap.GridResult("misaligned")).validation == "invalid"
+    assert (
+        report.check_grids(lambda p: ap.GridResult("aligned", checked=6)).bind()["second"].name
+        == "b"
+    )
+
+
+def test_direct_auxiliary_preserves_component_dimension_requirements():
+    receptor = apr.Receptor(source="pol")
+    with pytest.raises(ValueError, match="size"):
+        ap.Auxiliary((ap.Dim(),), ("value",), (receptor,), family="receptor")
+    with pytest.raises(ValueError, match="name"):
+        ap.Auxiliary((ap.Dim(name="y"),), ("value",), (ap.Axis(name="x"),))
+    for dims in [(), (ap.Dim(), ap.Dim())]:
+        with pytest.raises(ValueError, match="size"):
+            ap.Auxiliary(dims, ("value",), (receptor,))
+
+    @ap.dataset
+    class Receptors:
+        d = ap.Dim(size=2)
+        p = ap.Auxiliary((d,), ("value",), (receptor,), family="receptor")
+
+    ds = xr.Dataset(coords={"pol": ("p", ["X", "Y"], {"basis": "linear"})})
+    assert Receptors.match(ds).check_coordinates().resolution == "unique"
+    assert Receptors.match(ds.isel(p=slice(1))).validation == "invalid"
 
 
 def test_plan_replay_preserves_grid_obligations():
