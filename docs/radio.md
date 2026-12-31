@@ -112,20 +112,20 @@ values in normalized units and return NumPy arrays. The declarations check
 the supplied vectors. Doppler equations and reference-frame transformations
 belong with the producer.
 
-### Spectral coordinates and unit families
+### Spectral coordinates and unit prefixes
 
 Frequency, redshift and velocity can all label the same channel. Share the
 channel axis with `.on(frequency)` and give each quantity its own unit
 declaration. Here frequency and velocity each have their own
-[unit family](contracts.md#choosing-a-unit-family). The producer uses the
+[base unit and prefixes](contracts.md#choosing-a-base-unit-and-prefixes). The producer uses the
 literal unit spelling `"1"` for dimensionless redshift.
 
 ```python
 @ap.dataset
 class Spectrum:
-    F = ap.UnitVar("F", allowed=ap.unit_family("Hz", prefixes=("", "k", "M", "G")))
-    S = ap.UnitVar("S", allowed=ap.unit_family("m/s", prefixes=("", "k")))
-    Z = ap.UnitVar("Z", allowed=("1",))
+    F = ap.UnitVar("F", base="Hz", prefixes=("", "k", "M", "G"))
+    S = ap.UnitVar("S", base="m/s", prefixes=("", "k"))
+    Z = ap.UnitVar("Z", base="1")
     frequency = apr.Frequency(units=F, source="frequency")
     velocity = apr.Velocity(units=S, source="velocity", doppler_type="radio").on(frequency)
     redshift = ap.Axis(units=Z, kinds="f", source="redshift").on(frequency)

@@ -33,7 +33,7 @@ from .predicates import (
 from .relations import ArrayLink, DTypeRelation
 from .roles import Attr, Bound, Coord, FromAttr, Report, Schema, Var
 from .systems import GridPair, GridResult, GridView, System
-from .units import Unit, UnitExpr, UnitRule, UnitVar, unit_family
+from .units import Unit, UnitExpr, UnitRule, UnitVar
 from .values import Order, Values
 
 __all__ = (
@@ -92,5 +92,4 @@ __all__ = (
     "Values",
     "Var",
     "dataset",
-    "unit_family",
 )

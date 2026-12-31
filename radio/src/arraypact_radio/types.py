@@ -33,7 +33,7 @@ def _spectral_attrs(
     units: tuple[str, ...] | UnitVar, supported: tuple[str, ...], observer: str | None
 ) -> tuple[Key, ...]:
     if isinstance(units, UnitVar):
-        units = units.allowed or supported
+        units = units.spellings or supported
     if not isinstance(units, tuple) or not units or any(unit not in supported for unit in units):
         raise ValueError(f"select units from {supported}")
     attrs = (Key("units", units),)

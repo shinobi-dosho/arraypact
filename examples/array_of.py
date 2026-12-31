@@ -7,7 +7,7 @@ from .portable import linked_block
 
 @ap.dataset
 class Measurements:
-    U = ap.UnitVar("U", allowed=("mV", "V", "mV**2", "V**2"))
+    U = ap.UnitVar("U", base="V", prefixes=("m", ""))
     row, chan, corr = ap.Dim(), ap.Dim(), ap.Dim()
     data = ap.Array((row, chan, corr), "c", units=U, source="DATA")
     flag = ap.ArrayOf(data, kinds="bu", source="FLAG")

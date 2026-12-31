@@ -32,7 +32,7 @@ import arraypact_radio as apr
 
 @ap.dataset
 class Measurements:
-    U = ap.UnitVar("U", allowed=("mV", "V"))
+    U = ap.UnitVar("U", base="V", prefixes=("m", ""))
     row, channel = ap.Dim(), ap.Dim()
     signal = ap.Array((row, channel), "f", units=U, source="counts")
     flag = apr.FlagsOf(signal, kinds="b", source="mask")
