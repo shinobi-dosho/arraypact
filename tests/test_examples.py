@@ -19,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
             "tutorial_refinement",
             ("((28,), (32,))", "Count requirement guaranteed", "Selected frequency freq_b"),
         ),
+        (
+            "tutorial_bundle",
+            ("Common frame ICRS", "Native units ['MHz', 'Hz']", "ordered coordinates differ"),
+        ),
         ("tutorial_related", ("RMS axes ('row',)", "factor 1000.0")),
         ("tutorial_conversion", ("complex128", "mV", "0.001")),
         ("tutorial_velocity", ("Pending coordinates", "29979.2458", "strictly")),

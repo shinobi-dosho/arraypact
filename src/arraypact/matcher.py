@@ -70,6 +70,7 @@ class Match:
     errors: tuple[str, ...]
     pending: tuple[str, ...]
     deferred: tuple[tuple, ...] = ()
+    grids: tuple = ()
 
     @property
     def status(self) -> str:
@@ -79,7 +80,7 @@ class Match:
     @property
     def proven(self) -> bool:
         """Whether this candidate satisfies all its branch-specific requirements."""
-        return self.status == "valid" and not self.deferred
+        return self.status == "valid" and not self.deferred and not self.grids
 
 
 def align(

@@ -1,7 +1,10 @@
 """Selected consumer requirements for visibility and gain blocks, not full file specifications."""
 
-from arraypact import Axis, FromAttr, Key, Schema, Values, dataset
+from dataclasses import replace
 
+from arraypact import Array, Axis, Dim, FromAttr, Key, Schema, Values, ValueVar, dataset
+
+from .systems import CelestialGrid
 from .types import (
     Baseline,
     FlagsOf,
@@ -12,6 +15,34 @@ from .types import (
     VisibilityArray,
     WeightsOf,
 )
+
+
+def frequency_cube(*, bunit: str | None = None, frame: ValueVar | str | None = None) -> Schema:
+    """A normalized floating image(chan, y, x) with frequency(chan) in Hz.
+
+    Optionally require dataset attributes BUNIT and frame. The reader supplies
+    the normalized view and retains responsibility for its sky mapping.
+    """
+    if bunit is not None and (not isinstance(bunit, str) or not bunit.strip()):
+        raise ValueError("expected a nonempty BUNIT label")
+
+    @dataset
+    class Cube:
+        frequency = replace(Frequency(source="frequency", units=("Hz",)), name="chan")
+        y = Dim(name="y")
+        x = Dim(name="x")
+        if frame is not None:
+            sky = CelestialGrid(dims=(y, x), frame=frame)
+            image = Array((frequency, sky), source="image", kinds="f")
+        else:
+            image = Array((frequency, y, x), source="image", kinds="f")
+        if bunit is not None:
+            brightness = Key("BUNIT", (bunit,))
+
+    return Cube
+
+
+FrequencyCube = frequency_cube()
 
 
 def visibility_contract(*, spectral_axis: Axis | None = None) -> Schema:

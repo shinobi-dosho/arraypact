@@ -24,7 +24,10 @@ constraints.
 2. `check_coordinates()` reads the requested coordinate vectors and narrows the
    report by applying the declared value checks. It materializes each requested
    vector in memory. Payloads such as visibility samples remain unread.
-3. `bind()` requires agreement on which source satisfies each returned role.
+3. `check_grids(compare)` requests reader evidence when several views must
+   have matching grid mappings. Coordinate and grid checks can run in either
+   order. Each returns a new report.
+4. `bind()` requires agreement on which source satisfies each returned role.
    Inspect `explain()` when discovery leaves alternatives. `project()` limits
    the returned roles while retaining every obligation in the original schema.
 
@@ -105,6 +108,93 @@ value. For example, `True`, `1` and `1.0` are distinct. Plain keys retain
 their existing literal membership checks. For `feeds()`, two independent
 attributes with the same allowed strings could still disagree. A shared
 symbol or an identical fixed string on both attributes can prove equality.
+
+## Coordinate systems
+
+An `ap.CoordinateSystem` associates a tuple of input dimensions with named
+coordinate components. The dimension count and the component count can
+differ. The compiler stores this information in immutable `ap.System`
+records on `Schema.systems`.
+
+- `ap.Grid` supplies an ordered domain that can appear in an array shape.
+  A string in `dims` introduces a fresh logical dimension. Pass existing
+  dimension objects to reuse them. Use `ap.Dim(name=...)` for a required
+  physical dimension name.
+- `ap.Axis` is a one-dimensional grid and its own dimension. It requires
+  a coordinate array. Its `source` may differ from the dimension name.
+- `ap.Auxiliary` locates samples on existing dimensions. A pair of angles
+  can describe one direction on the scalar domain `()`, or many directions
+  on `(source,)`. Index the bound role by component to retrieve its arrays.
+
+```python
+@ap.dataset
+class Products:
+    frame = ap.ValueVar(kind="celestial_frame", allowed=("ICRS",))
+    reference = ap.Key("RADESYS", bind=frame)
+    sky = ap.Grid(dims=("y", "x"), components=("longitude", "latitude"), frame=frame)
+    channel = ap.Dim()
+    restored = ap.Array((channel, sky), source="image")
+    residual = ap.Array((channel, sky.y, sky.x), source="residual")
+    mask = ap.ArrayOf(restored, shared_over=(channel,), source="mask", kinds="b")
+```
+
+Both array spellings associate their views with `sky`. The mask inherits
+that relationship because both sky dimensions survive. A row obtained by
+omitting one of the sky dimensions loses the full-grid requirement. Two
+different grids can share physical dimensions. Using bare dimensions in an
+array declares only the shape relationship.
+
+For a grid, a dataset-level key can bind `frame` as above. Without such a
+key, the compiler requires the dataset attribute `frame`. Pass `frame_key=`
+to specify the exact key to check. For an axis the attribute belongs to the
+selected coordinate.
+
+## Grid evidence
+
+One view on a grid needs no pairwise comparison. With multiple views,
+`report.pending_grids` lists the required pairs. A reader implements
+`compare(pair)` and passes it to `report.check_grids(compare)`. Each
+`ap.GridView` identifies the bundle member, node path, grid, role, selected
+source, ordered physical dimensions and shape. The reader retains the
+mapping from the selected view to the original pixels, including any
+offsets, strides, reversals and transposes.
+
+For a sky grid, compare corresponding pixel centres by spherical separation
+in a common, verified frame. Use the whole domain in the declared order.
+If a mapping depends on another axis, include that dependence in the proof
+or report `unknown`. The reader can work in blocks and return a failure
+as soon as it has a counterexample.
+
+| Reader result | Consequence |
+| --- | --- |
+| `ap.GridResult("aligned", checked=n, maximum=delta, worst=index)` | Accept if coverage is complete and the maximum fits `pair.atol`. |
+| `ap.GridResult("aligned", reason="identical pixel mapping")` | The reader attests a sufficient proof without enumerating centres. |
+| `ap.GridResult("misaligned", reason="shifted crop")` | Reject each candidate that requires this pair. |
+| `ap.GridResult("unknown", reason="mapping unavailable")` | Keep the obligation pending for another check. |
+
+A partial count cannot establish agreement. One separation above tolerance
+establishes a mismatch even with partial coverage. The caller is responsible
+for the reader's evidence, including the meaning of a proof without a count.
+`grid_results` retains each response. A shared exact grid has zero tolerance.
+ArrayPact performs no reprojection, interpolation or frame transformation.
+
+## Bundles of existing contracts
+
+`ap.bundle(a=A, b=B)` retains both local scopes. Use `ap.Refs(bundle)` to
+select member roles, system properties and scalar symbols. Subscript syntax
+handles names that collide with methods, for example `refs["role"]`.
+`bundle.share(...)` links only the references in each named group.
+`bundle.refine(ap.Eq(...))` can fix a shared value or length.
+`ap.Aligned(..., atol=...)` compares a pair in its common unit. Approximate
+agreement cannot establish an equality shared by a third member.
+
+Pass one dataset or DataTree node per member to `match()`. The matcher tests
+complete combinations of local candidates, retaining only jointly possible
+bindings. Restrict selectors for large searches. Explicit coordinate checks
+read the selected coordinate arrays in native order. They never align
+datasets by xarray indexes. A unique proven combination yields a bound view
+with `members` and `symbols`. A shared axis returns its native coordinates in
+declaration order. See the [three-member example](tutorials/bundle.md).
 
 ## Dtypes and units
 
@@ -218,7 +308,9 @@ one metadata interpretation and keeps strict requirements for untargeted
 symbols. It records the source names, shape, axes, observed and target
 representations, and scale factors. `plan.steps` lists the changes.
 `plan.pending_coordinates` lists checks deferred until the consumer reads
-coordinate values. If `n` is unknown, `(n >= 4) & ap.Increasing(r.frequency)`
+coordinate values. `plan.pending_grids` names the grids that still need
+reader evidence. Match the converted view and discharge both sets of checks
+before binding. If `n` is unknown, `(n >= 4) & ap.Increasing(r.frequency)`
 blocks planning because the length is required even if the coordinate passes.
 With `(n >= 4) | ap.Increasing(r.frequency)`, the coordinate alone can satisfy
 the requirement and planning can proceed with that check pending.
@@ -251,8 +343,13 @@ reads them without the original authoring module. Wire tags are lowercase
 related arrays and symbolic dtypes. Schemas with predicates use
 `arraypact/v5`. Schemas with bound metadata use `arraypact/v6`, with each
 symbol defined once in `value_variables` and referenced by name from its
-attribute roles. Loading rechecks the inert operation tags, operand types
-and local references. Plans use `arraypact/plan/v1`.
+attribute roles. Schemas with coordinate systems use `arraypact/v7`, including
+the comparison rules, coordinate roles and grid membership. The most recent
+required format takes precedence. Loading rechecks the inert operation tags,
+operand types and local references. Plans use `arraypact/plan/v1`.
+`ap.Bundle.to_json()` and `ap.Bundle.from_json()` use `arraypact/bundle/v1`
+with embedded member schemas and explicit sharing paths. Reader callbacks and
+runtime evidence stay outside these documents.
 The reader also accepts the legacy `xrroles/v1` through `xrroles/v4` schema tags.
 Older documents retain the constraints they originally encoded.
 

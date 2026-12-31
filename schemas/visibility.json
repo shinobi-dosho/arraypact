@@ -1,11 +1,13 @@
 {
+  "constraints": [],
   "dimensions": {
     "baseline": {},
     "frequency": {},
     "polarization": {},
     "time": {}
   },
-  "format": "arraypact/v3",
+  "dtype_variables": {},
+  "format": "arraypact/v7",
   "roles": [
     {
       "checks": {
@@ -148,5 +150,65 @@
       }
     }
   ],
-  "unit_variables": {}
+  "systems": [
+    {
+      "components": [
+        "value"
+      ],
+      "context": [
+        "scale"
+      ],
+      "coordinates": [
+        "time"
+      ],
+      "dims": [
+        "time"
+      ],
+      "family": "time",
+      "members": [],
+      "name": "time",
+      "properties": [],
+      "scales": [],
+      "vocabularies": []
+    },
+    {
+      "components": [
+        "value"
+      ],
+      "context": [
+        "observer"
+      ],
+      "coordinates": [
+        "frequency"
+      ],
+      "dims": [
+        "frequency"
+      ],
+      "family": "frequency",
+      "members": [],
+      "name": "frequency",
+      "properties": [],
+      "scales": [
+        [
+          "Hz",
+          1.0
+        ],
+        [
+          "kHz",
+          1000.0
+        ],
+        [
+          "MHz",
+          1000000.0
+        ],
+        [
+          "GHz",
+          1000000000.0
+        ]
+      ],
+      "vocabularies": []
+    }
+  ],
+  "unit_variables": {},
+  "value_variables": {}
 }

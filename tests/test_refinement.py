@@ -297,7 +297,7 @@ def test_inherited_radio_requirements_and_json_remain_portable():
     ref = Refs(Spectrum)
     asc = Spectrum.refine(Increasing(ref.freq), ref.freq.size >= 4)
     exported = asc.to_json()
-    assert "arraypact/v5" in exported and "arraypact_radio" not in exported
+    assert "arraypact/v7" in exported and "arraypact_radio" not in exported
     restored = Schema.from_json(exported)
     assert restored == asc and hash(restored) == hash(asc)
     assert restored.to_json() == exported

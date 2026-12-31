@@ -9,6 +9,7 @@ from .matcher import DimRef, PackRef, SizeRef
 from .metadata import ValueRule
 from .relations import ArrayLink
 from .roles import Attr, Coord, FromAttr, Schema, Var
+from .systems import System
 from .units import Unit, UnitRule
 from .values import Values
 
@@ -18,6 +19,7 @@ WITH_LINKS = "arraypact/v3"
 WITH_DTYPES = "arraypact/v4"
 WITH_CONSTRAINTS = "arraypact/v5"
 WITH_VALUES = "arraypact/v6"
+WITH_SYSTEMS = "arraypact/v7"
 REGISTRY = "spectral-si/v1"
 
 
@@ -110,15 +112,17 @@ def dumps(schema: Schema) -> str:
                     k: v for k, v in (("name", ref.name), ("size", size)) if v is not None
                 }
     doc = {"format": FORMAT, "dimensions": dimensions, "roles": roles}
-    if schema.constraints or values:
+    if schema.constraints or values or schema.systems:
         doc.update(
             format=WITH_CONSTRAINTS,
             unit_variables=tables,
             dtype_variables=types,
             constraints=schema.constraints,
         )
-        if values:
+        if values or schema.systems:
             doc.update(format=WITH_VALUES, value_variables=values)
+        if schema.systems:
+            doc.update(format=WITH_SYSTEMS, systems=[asdict(s) for s in schema.systems])
     elif types:
         doc.update(format=WITH_DTYPES, unit_variables=tables, dtype_variables=types)
     elif any("of" in record for record in roles):
@@ -174,7 +178,8 @@ def loads(document: str) -> Schema:
     """Decode only the known constructors. Missing and unknown fields are errors."""
     doc = json.loads(document, object_pairs_hook=_unique, parse_constant=_unexpected)
     version = _canonical_format(doc.get("format")) if isinstance(doc, dict) else None
-    with_values = version == WITH_VALUES and doc["format"] == WITH_VALUES
+    with_systems = version == WITH_SYSTEMS and doc["format"] == WITH_SYSTEMS
+    with_values = with_systems or (version == WITH_VALUES and doc["format"] == WITH_VALUES)
     constraints = with_values or (version == WITH_CONSTRAINTS and doc["format"] == WITH_CONSTRAINTS)
     if version not in (FORMAT, WITH_UNITS, WITH_LINKS, WITH_DTYPES) and not constraints:
         raise ValueError("unsupported schema format")
@@ -190,6 +195,8 @@ def loads(document: str) -> Schema:
         keys += ("constraints",)
     if with_values:
         keys += ("value_variables",)
+    if with_systems:
+        keys += ("systems",)
     _members(doc, keys)
     if not isinstance(doc["dimensions"], dict):
         raise TypeError("expected dimensions object")
@@ -210,7 +217,9 @@ def loads(document: str) -> Schema:
             types[_str(name)] = spec["kinds"]
     values = {}
     if with_values:
-        if not isinstance(doc["value_variables"], dict) or not doc["value_variables"]:
+        if not isinstance(doc["value_variables"], dict) or (
+            not with_systems and not doc["value_variables"]
+        ):
             raise ValueError("expected value variables")
         for name, spec in doc["value_variables"].items():
             _members(spec, ("kind", "allowed"))
@@ -330,4 +339,25 @@ def loads(document: str) -> Schema:
     terms = tuple(map(tree, _tuple(doc["constraints"]))) if constraints else ()
     if version == WITH_CONSTRAINTS and not terms:
         raise ValueError("expected at least one predicate")
-    return Schema(tuple(roles), terms)
+    systems = []
+    if with_systems:
+        for record in _tuple(doc["systems"]):
+            _members(
+                record,
+                (
+                    "name",
+                    "family",
+                    "dims",
+                    "components",
+                    "coordinates",
+                    "properties",
+                    "scales",
+                    "context",
+                    "vocabularies",
+                    "members",
+                ),
+            )
+            systems.append(System(**{k: tree(v) for k, v in record.items()}))
+        if not systems:
+            raise ValueError("expected at least one coordinate system")
+    return Schema(tuple(roles), terms, systems=tuple(systems))

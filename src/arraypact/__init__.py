@@ -1,8 +1,20 @@
 """Compile schema declarations and match them to one xarray Dataset or DataTree node."""
 
+from .bundle import Aligned, Bundle, BundleBound, BundleReport, bundle
 from .compatibility import Compatibility
 from .conversion import ConversionPlan, ConversionStep
-from .declare import Array, ArrayOf, Axis, Dim, Key, Source, dataset
+from .declare import (
+    Array,
+    ArrayOf,
+    Auxiliary,
+    Axis,
+    CoordinateSystem,
+    Dim,
+    Grid,
+    Key,
+    Source,
+    dataset,
+)
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .inference import Inference
 from .matcher import DimRef, PackRef, SizeRef
@@ -20,15 +32,28 @@ from .predicates import (
 )
 from .relations import ArrayLink, DTypeRelation
 from .roles import Attr, Bound, Coord, FromAttr, Report, Schema, Var
+from .systems import GridPair, GridResult, GridView, System
 from .units import Unit, UnitExpr, UnitRule, UnitVar
 from .values import Order, Values
 
 __all__ = (
+    "Aligned",
+    "Bundle",
+    "BundleBound",
+    "BundleReport",
+    "bundle",
     "Array",
     "ArrayLink",
     "ArrayOf",
     "Attr",
+    "Auxiliary",
     "Axis",
+    "CoordinateSystem",
+    "Grid",
+    "GridPair",
+    "GridResult",
+    "GridView",
+    "System",
     "Bound",
     "CeilDiv",
     "Compatibility",

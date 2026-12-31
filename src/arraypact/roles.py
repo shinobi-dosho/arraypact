@@ -41,6 +41,15 @@ from .predicates import (
     sort,
 )
 from .relations import ArrayLink, family_roots
+from .systems import (
+    GridPair,
+    GridResult,
+    System,
+    check_pairs,
+    describe_pair,
+    internal_pairs,
+    validate_systems,
+)
 from .units import Unit, UnitRule
 from .values import Values
 
@@ -229,11 +238,35 @@ class Report:
     _roles: tuple[Var | Attr, ...] = field(repr=False)
 
     _checks: tuple[Coord, ...] = ()
+    _systems: tuple[System, ...] = ()
+    grid_results: tuple[tuple[GridPair, GridResult], ...] = ()
+
+    @property
+    def pending_grids(self) -> tuple[GridPair, ...]:
+        """View pairs requiring independent reader evidence, including hidden roles."""
+        return tuple(dict.fromkeys(pair for b in self.choice.branches for pair in b.grids))
+
+    def check_grids(self, compare) -> "Report":
+        """Ask the reader about each pending pair. Unknown results remain pending."""
+        if not self.pending_grids:
+            return self
+        survivors, errors, outcomes = check_pairs(self.choice.branches, self.pending_grids, compare)
+        return replace(
+            self._select(survivors, errors), grid_results=(*self.grid_results, *outcomes)
+        )
+
+    def _select(self, branches, errors=()):
+        checks = self._checks
+        if not branches:
+            branches = (Match(self.path, MappingProxyType({}), tuple(sorted(errors)), ()),)
+            checks = ()
+        exports = tuple(RoleRef(s.role) for s in self._roles)
+        return replace(self, choice=summarize(tuple(branches), exports), _checks=checks)
 
     @cached_property
     def _proofs(self) -> Choice:
         """Keep choice metadata-only for conversion. Each deferred predicate affects one branch."""
-        if not any(branch.deferred for branch in self.choice.branches):
+        if not any(branch.deferred or branch.grids for branch in self.choice.branches):
             return self.choice
         exports = tuple(RoleRef(spec.role) for spec in self._roles)
         return summarize(self.choice.branches, exports, require_coordinates=True)
@@ -258,9 +291,12 @@ class Report:
 
     def check_coordinates(self) -> "Report":
         """Read just the requested vectors. A rejected candidate cannot supply bindings."""
+        return self._check_coordinates({})
+
+    def _check_coordinates(self, vectors):
         if not self.pending_coordinates:
             return self
-        vectors = {}
+        categories = {s.name: s for s in self._systems if s.vocabularies}
         survivors = []
         rejected = set()
         for branch in self.choice.branches:
@@ -292,6 +328,18 @@ class Report:
 
             for spec in self._checks:
                 failures.extend(check(spec.role, spec.values))
+                if spec.role in categories:
+                    system = categories[spec.role]
+                    loc = branch.bindings[RoleRef(spec.role)]
+                    attrs = self._ds.variables[loc[1]].attrs
+                    # Properties remain operative after projecting away the axis.
+                    labels = tuple(attrs[k] for k in system.context)
+                    vocabulary = dict(system.vocabularies).get(labels, ())
+                    if not vocabulary or not np.isin(vectors[loc[1]], vocabulary).all():
+                        failures.append(
+                            f"{spec.role} at {_describe(loc)}: expected labels "
+                            f"from {vocabulary} for {labels}"
+                        )
             for term in branch.deferred:
                 messages = []
                 result = resolve(term, messages)
@@ -303,16 +351,15 @@ class Report:
                 rejected.update(failures)
             else:
                 survivors.append(replace(branch, pending=tuple(pending), deferred=()))
-        if not survivors:
-            survivors.append(Match(self.path, MappingProxyType({}), tuple(sorted(rejected)), ()))
-        exports = tuple(RoleRef(spec.role) for spec in self._roles)
-        return replace(self, choice=summarize(tuple(survivors), exports), _checks=())
+        return replace(self._select(survivors, rejected), _checks=())
 
     def project(self, *roles: str) -> "Report":
         """Retain all requirements, asking for fewer public results."""
-        if not roles or not set(roles) <= {spec.role for spec in self._roles}:
+        groups = {s.name: s.coordinates for s in self._systems if len(s.coordinates) > 1}
+        requested = {role for name in roles for role in groups.get(name, (name,))}
+        if not roles or not requested <= {spec.role for spec in self._roles}:
             raise ValueError("select one or more declared roles")
-        selected = tuple(spec for spec in self._roles if spec.role in roles)
+        selected = tuple(spec for spec in self._roles if spec.role in requested)
         choice = summarize(self.choice.branches, tuple(RoleRef(s.role) for s in selected))
         return replace(self, choice=choice, _roles=selected)
 
@@ -320,6 +367,10 @@ class Report:
         lines = [f"{self.path}  validation={self.validation}, resolution={self.resolution}"]
         if self.pending_coordinates:
             lines.append("  unchecked coordinates: " + ", ".join(self.pending_coordinates))
+        for pair in self.pending_grids:
+            lines.append("  " + describe_pair(pair))
+        for pair, result in self.grid_results:
+            lines.append("  " + describe_pair(pair, result))
         for i, spec in enumerate(self._roles):
             locs = sorted({_describe(row[i]) for row in self.choice.confirmed})
             if locs:
@@ -361,6 +412,14 @@ class Report:
                             sizes[ref.key] = int(length)
                             if isinstance(ref.size, SizeRef):
                                 sizes[ref.size.key] = int(length)
+        for system in self._systems:
+            if len(system.coordinates) > 1 and set(system.coordinates) <= values.keys():
+                values[system.name] = MappingProxyType(
+                    {
+                        c: values[r]
+                        for c, r in zip(system.components, system.coordinates, strict=True)
+                    }
+                )
         return Bound(
             self.path,
             MappingProxyType(sources),
@@ -379,6 +438,7 @@ class Schema:
 
     roles: tuple[Var | Attr, ...]
     constraints: tuple[tuple, ...] = ()
+    systems: tuple[System, ...] = field(default=(), kw_only=True)
     _scope: object = field(default_factory=object, compare=False, repr=False, kw_only=True)
     _families: tuple[tuple[str, str], ...] = field(init=False, repr=False, compare=False)
 
@@ -432,6 +492,7 @@ class Schema:
                 elif spec.source is not None:
                     _keys(spec.source)
         _value_domains(self.roles)
+        validate_systems(self.systems, self.roles)
         data = {s.role: s for s in self.roles if isinstance(s, Var) and not isinstance(s, Coord)}
         parents = {}
         for child in self.roles:
@@ -766,4 +827,8 @@ class Schema:
         )
         if not survivors:
             survivors.append(Match(path, MappingProxyType({}), tuple(sorted(errors)), ()))
-        return Report(path, summarize(tuple(survivors), exports), ds, self.roles, checks)
+        elif any(s.external for s in self.systems):
+            survivors = [replace(b, grids=internal_pairs(self.systems, ds, b)) for b in survivors]
+        return Report(
+            path, summarize(tuple(survivors), exports), ds, self.roles, checks, self.systems
+        )

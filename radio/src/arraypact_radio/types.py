@@ -20,7 +20,10 @@ from arraypact import (
     UnitExpr,
     UnitVar,
     Values,
+    ValueVar,
 )
+
+from .systems import _SCALES, _SPECTRAL, _symbol
 
 _TO_HZ = MappingProxyType({"Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9})
 _TO_MPS = MappingProxyType({"m/s": 1.0, "km/s": 1e3})
@@ -44,14 +47,23 @@ def _spectral_attrs(
 def Frequency(
     *,
     observer: str | None = None,
+    frame: ValueVar | str | None = None,
     dtype: DTypeVar | DTypeExpr | None = None,
     units: tuple[str, ...] | UnitVar = tuple(_TO_HZ),
     order: Order | None = "either",
     source: Source = None,
 ) -> Axis:
     """Require positive, finite channel centres. Observer matching is literal when requested."""
+    if frame is not None and observer is not None:
+        raise ValueError("choose frame or observer")
+    frame = None if frame is None else _symbol(frame, "spectral_frame", _SPECTRAL)
     attrs = _spectral_attrs(units, tuple(_TO_HZ), observer)
     return Axis(
+        family="frequency",
+        frame=frame,
+        frame_key="observer" if frame else None,
+        scales=tuple(_TO_HZ.items()),
+        context=("observer",),
         kinds="f",
         source=source,
         dtype=dtype,
@@ -64,6 +76,7 @@ def Frequency(
 def Velocity(
     *,
     observer: str | None = None,
+    frame: ValueVar | str | None = None,
     doppler_type: str | None = None,
     dtype: DTypeVar | DTypeExpr | None = None,
     units: tuple[str, ...] | UnitVar = tuple(_TO_MPS),
@@ -77,12 +90,20 @@ def Velocity(
     Optional observer and Doppler labels constrain metadata literally. This verifies
     supplied velocities and does not derive them from channel frequencies.
     """
+    if frame is not None and observer is not None:
+        raise ValueError("choose frame or observer")
+    frame = None if frame is None else _symbol(frame, "spectral_frame", _SPECTRAL)
     attrs = _spectral_attrs(units, tuple(_TO_MPS), observer)
     if doppler_type is not None:
         if not isinstance(doppler_type, str) or not doppler_type.strip():
             raise ValueError("doppler_type must be a nonempty label")
         attrs += (Key("doppler_type", (doppler_type,)),)
     return Axis(
+        family="velocity",
+        frame=frame,
+        frame_key="observer" if frame else None,
+        scales=tuple(_TO_MPS.items()),
+        context=("observer", "doppler_type"),
         kinds="f",
         source=source,
         dtype=dtype,
@@ -92,13 +113,25 @@ def Velocity(
     )
 
 
-def Time(*, scale: str | None = None, source: Source = None) -> Axis:
+def Time(*, scale: ValueVar | str | None = None, source: Source = None) -> Axis:
     """A time coordinate expressed in seconds, optionally constrained to a scale."""
     attrs = (Key("units", ("s",)),)
+    properties = ()
     if scale is not None:
-        attrs += (Key("scale", (scale,)),)
+        if isinstance(scale, str):
+            if not scale.strip():
+                raise ValueError("scale must be a nonempty label")
+            scale = ValueVar(kind="time_scale", allowed=(scale,))
+        attrs += (Key("scale", bind=_symbol(scale, "time_scale", _SCALES)),)
+        properties = (("scale", "scale"),)
     return Axis(
-        kinds="f", source=source, attrs=attrs, values=Values(finite=True, order="increasing")
+        family="time",
+        context=("scale",),
+        properties=properties,
+        kinds="f",
+        source=source,
+        attrs=attrs,
+        values=Values(finite=True, order="increasing"),
     )
 
 

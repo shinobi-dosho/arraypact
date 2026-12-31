@@ -1,4 +1,5 @@
 {
+  "constraints": [],
   "dimensions": {
     "frequency": {}
   },
@@ -7,7 +8,7 @@
       "kinds": "f"
     }
   },
-  "format": "arraypact/v4",
+  "format": "arraypact/v7",
   "roles": [
     {
       "checks": {
@@ -84,6 +85,75 @@
       "role": "velocity.doppler_type"
     }
   ],
+  "systems": [
+    {
+      "components": [
+        "value"
+      ],
+      "context": [
+        "observer"
+      ],
+      "coordinates": [
+        "frequency"
+      ],
+      "dims": [
+        "frequency"
+      ],
+      "family": "frequency",
+      "members": [],
+      "name": "frequency",
+      "properties": [],
+      "scales": [
+        [
+          "Hz",
+          1.0
+        ],
+        [
+          "kHz",
+          1000.0
+        ],
+        [
+          "MHz",
+          1000000.0
+        ],
+        [
+          "GHz",
+          1000000000.0
+        ]
+      ],
+      "vocabularies": []
+    },
+    {
+      "components": [
+        "value"
+      ],
+      "context": [
+        "observer",
+        "doppler_type"
+      ],
+      "coordinates": [
+        "velocity"
+      ],
+      "dims": [
+        "frequency"
+      ],
+      "family": "velocity",
+      "members": [],
+      "name": "velocity",
+      "properties": [],
+      "scales": [
+        [
+          "m/s",
+          1.0
+        ],
+        [
+          "km/s",
+          1000.0
+        ]
+      ],
+      "vocabularies": []
+    }
+  ],
   "unit_variables": {
     "H": {
       "units": {
@@ -119,5 +189,6 @@
         }
       }
     }
-  }
+  },
+  "value_variables": {}
 }

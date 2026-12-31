@@ -222,6 +222,17 @@ class ConversionPlan:
     pending_coordinates: tuple[str, ...]
 
     @property
+    def pending_grids(self) -> tuple[str, ...]:
+        """Grid relationships still needing reader evidence on the converted view."""
+        return tuple(
+            system.name
+            for system in self.schema.systems
+            if system.external
+            and sum(bool(set(step.roles).intersection(system.members)) for step in self.variables)
+            > 1
+        )
+
+    @property
     def steps(self):
         return tuple(s for s in self.variables if s.changed)
 
@@ -230,6 +241,8 @@ class ConversionPlan:
         lines.extend(step.explain() for step in self.steps)
         if self.pending_coordinates:
             lines.append("Coordinate values pending for " + ", ".join(self.pending_coordinates))
+        if self.pending_grids:
+            lines.append("Reader evidence pending for " + ", ".join(self.pending_grids))
         return "\n".join(lines)
 
     def apply(self, node: xr.Dataset | xr.DataTree) -> xr.Dataset:

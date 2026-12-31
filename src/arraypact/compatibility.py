@@ -152,6 +152,26 @@ def _implied(term, domains):
     return False
 
 
+def _covers_system(offered, required, axes, names):
+    """Check the constraints that cannot be inferred from individual roles."""
+    if (
+        offered.family != required.family
+        or offered.components != required.components
+        or offered.dims != tuple(axes[k] for k in required.dims)
+        or offered.coordinates != tuple(names[k] for k in required.coordinates)
+        or offered.context != required.context
+        or offered.scales != required.scales
+        or not {names[k] for k in required.members} <= set(offered.members)
+    ):
+        return False
+    if required.vocabularies:
+        accepted = dict(required.vocabularies)
+        return bool(offered.vocabularies) and all(
+            set(labels) <= set(accepted.get(case, ())) for case, labels in offered.vocabularies
+        )
+    return True
+
+
 def compare(producer, consumer, mapping, budget):
     """Check a sufficient structural alignment, then search for integer witnesses."""
     have = {spec.role: spec for spec in producer.roles}
@@ -230,6 +250,10 @@ def compare(producer, consumer, mapping, budget):
                 return Compatibility(status, f"conflicting {what} for {name}")
             if status == "unknown":
                 missing.append(f"{what} for {name}")
+
+    for system in consumer.systems:
+        if not any(_covers_system(s, system, axes, names) for s in producer.systems):
+            missing.append(f"coordinate-system requirements for {system.name}")
 
     if attributes:
         values = _attribute_values(attributes, producer, consumer)
