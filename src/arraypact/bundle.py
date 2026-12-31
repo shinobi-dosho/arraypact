@@ -65,6 +65,11 @@ def _resolve(member, schema, role, prop=None):
             return _Slot(member, role, "value", symbols[role])
         if isinstance(var, Attr) and var.bind:
             return _Slot(member, var.bind.symbol, "value", var.bind)
+        for parent in schema.systems:
+            if len(parent.coordinates) > 1 and role in parent.coordinates:
+                raise ValueError(
+                    f"component {role} requires sharing the full {member}.{parent.name}"
+                )
         if (
             system is None
             and isinstance(var, Coord)
@@ -199,7 +204,8 @@ def _check_slots(slots, group, schemas):
                 roles = {v.role: v for v in schemas[s.member].roles}
                 if len(s.system.coordinates) != 1:
                     raise TypeError("tolerance requires a numeric axis or an external grid")
-                kinds = roles[s.system.coordinates[0]].kinds
+                coord = roles[s.system.coordinates[0]]
+                kinds = coord.field(coord.role).kinds
                 if not kinds or set(kinds) - set("fiu"):
                     raise TypeError("tolerance requires an explicitly numeric axis")
         for s in slots[1:]:
@@ -310,7 +316,23 @@ class Bundle:
         failures = {f"{k}: {r.explain()}" for k, r in reports.items() if r.validation == "invalid"}
         rows = []
         if not failures:
-            for branches in product(*(r.choice.branches for r in reports.values())):
+            linked = {s.member for slots in self._slots for s in slots}
+            choices = []
+            # Fully proven, independent members cannot lose candidates later.
+            # Two joint alternatives suffice to prove ambiguity across all of them.
+            limit = 2
+            for name, report in reports.items():
+                options = report.choice.branches
+                if (
+                    name not in linked
+                    and len(options) > 1
+                    and not report._checks
+                    and all(b.proven for b in options)
+                ):
+                    options = options[:limit]
+                    limit = 1
+                choices.append(options)
+            for branches in product(*choices):
                 try:
                     rows.append(_candidate(self, reports, branches))
                 except ValueError as exc:
@@ -385,8 +407,27 @@ class _Row:
 def _same_coordinates(left, right, left_scale, right_scale, atol):
     """Compare stored numbers without first rounding their scaled representations."""
     kinds = {left.dtype.kind, right.dtype.kind}
+    if "c" in kinds and kinds & set("iuf"):
+        if left.imag.any() or right.imag.any():
+            return False
+        left, right = left.real, right.real
+        kinds = {left.dtype.kind, right.dtype.kind}
     if not kinds <= set("iuf"):
-        return np.array_equal(left, right)
+        if len(kinds) > 1 and not kinds <= set("UTO"):
+            return False
+        try:
+            if kinds & set("Mm") and left.dtype != right.dtype:
+                # Converting to a finer unit can wrap on older NumPy versions.
+                dtype = np.result_type(left, right)
+                x, y = left.astype(dtype, copy=False), right.astype(dtype, copy=False)
+                return (
+                    np.array_equal(x, y)
+                    and np.array_equal(x.astype(left.dtype, copy=False), left)
+                    and np.array_equal(y.astype(right.dtype, copy=False), right)
+                )
+            return np.array_equal(left, right)
+        except (OverflowError, TypeError, ValueError):
+            return False
     # Direct equality is safe unless NumPy would promote integers to floating point.
     promote_int = kinds & set("iu") and np.result_type(left, right).kind == "f"
     if left_scale == right_scale and not atol and not promote_int:
@@ -431,6 +472,16 @@ def _candidate(bundle, reports, branches):
                 owner = ds if len(loc) == 2 else ds.variables[loc[1]]
                 return owner.attrs[loc[-1]]
         raise ValueError(f"missing symbol {member}.{name}")
+
+    def compared_in_context(slot, symbol):
+        return any(
+            isinstance(a, Attr)
+            and a.owner in slot.system.coordinates
+            and a.bind
+            and a.bind.symbol == symbol
+            and location(slot.member, a.role)[-1] in slot.system.context
+            for a in schemas[slot.member].roles
+        )
 
     def size(member, dim):
         b = selected[member]
@@ -497,10 +548,12 @@ def _candidate(bundle, reports, branches):
         properties = [
             {k: literal(symbol(s.member, v)) for k, v in s.system.properties} for s in slots
         ]
+        common = set(properties[0]).intersection(*properties[1:])
         if any(
-            (not first.system.context and a != b) or any(a[k] != b[k] for k in a.keys() & b.keys())
-            for a, b in combinations(properties, 2)
-        ):
+            k not in common and not compared_in_context(s, symbol)
+            for s in slots
+            for k, symbol in s.system.properties
+        ) or any(a[k] != b[k] for a, b in combinations(properties, 2) for k in a.keys() & b.keys()):
             raise ValueError(f"{label}: conflicting coordinate properties {where}: {properties}")
         if first.system.external:
             groups = [

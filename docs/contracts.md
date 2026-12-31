@@ -122,6 +122,8 @@ records on `Schema.systems`.
   physical dimension name.
 - `ap.Axis` is a one-dimensional grid and its own dimension. It requires
   a coordinate array. Its `source` may differ from the dimension name.
+  Reuse the same axis object to share a dimension. A copy introduces a
+  separate dimension symbol.
 - `ap.Auxiliary` locates samples on existing dimensions. A pair of angles
   can describe one direction on the scalar domain `()`, or many directions
   on `(source,)`. A component with a fixed dimension name or size requires a
@@ -199,18 +201,30 @@ for the native unit, data type and dimension length. Choose a distinct
 logical name for custom metadata, even when the attribute key is `unit`.
 
 `bundle.share(...)` links only the references in each named group.
+Share a multicomponent system as a whole, for example `refs.a.positions`.
+Individual components such as `refs.a["positions.ra"]` cannot serve as
+standalone axes. When one member omits a property binding, the shared
+context must compare the attribute that supplies that property. For
+example, `apr.Frequency()` and `apr.Frequency(frame=apr.LSRK())` both
+compare the `observer` attribute when sharing their channel centres.
+
 `bundle.refine(ap.Eq(...))` can fix a shared value or length.
-`ap.Aligned(..., atol=...)` compares a pair in its common unit. Approximate
-agreement cannot establish an equality shared by a third member.
+`ap.Aligned(..., atol=...)` compares a pair in its common unit. For axis
+alignment and unit scaling, the axis and dtype restrictions together must
+allow only real numeric kinds. Approximate agreement cannot establish an
+equality shared by a third member.
 
 Exact sharing compares stored coordinate values at their declared scales.
 ArrayPact preserves differences that could disappear if both vectors were
 rounded to a common floating-point representation. Use `Aligned` with an
 explicit tolerance in the common unit when the inputs were rounded independently.
+Time intervals and integer counts are distinct. A temporal comparison that
+overflows its common unit rejects only that candidate.
 
-Pass one dataset or DataTree node per member to `match()`. The matcher tests
-complete combinations of local candidates, retaining only jointly possible
-bindings. Restrict selectors for large searches. Explicit coordinate checks
+Pass one dataset or DataTree node per member to `match()`. The matcher retains
+only jointly possible bindings. For independent members with all checks
+complete, two alternatives suffice to establish ambiguity. Restrict selectors
+for large searches involving shared or pending checks. Explicit coordinate checks
 read the selected coordinate arrays in native order. They never align
 datasets by xarray indexes. A unique proven combination yields a bound view
 with `members` and `symbols`. A shared axis returns its native coordinates in

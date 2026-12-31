@@ -1,6 +1,7 @@
 """Compile ordinary immutable declarations into the existing role matcher."""
 
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .matcher import DimRef, SizeRef
@@ -109,7 +110,8 @@ class Grid(CoordinateSystem):
 class Axis(Dim, Grid):
     """A one-dimensional grid that is also its own dimension symbol."""
 
-    dims: tuple[Dim, ...] = field(init=False, repr=False)
+    # Override the Grid field with a property, keeping self out of dataclass copy state.
+    dims: ClassVar[property] = property(lambda self: (self,))
     components: tuple[str, ...] = ("value",)
     family: str = "axis"
     properties: tuple[tuple[str, str], ...] = ()
@@ -118,7 +120,6 @@ class Axis(Dim, Grid):
     vocabularies: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
 
     def __post_init__(self):
-        object.__setattr__(self, "dims", (self,))
         if len(self.components) != 1:
             raise ValueError("an axis has one coordinate component")
         if self.frame_key is not None and (

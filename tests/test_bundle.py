@@ -10,7 +10,14 @@ import xarray as xr
 from dask.callbacks import Callback
 
 import arraypact as ap
-from examples.tutorial_bundle import ICRSObservation, Image, Observation, datasets, inputs
+from examples.tutorial_bundle import (
+    Catalogue,
+    ICRSObservation,
+    Image,
+    Observation,
+    datasets,
+    inputs,
+)
 
 
 def test_independent_contracts_shared_symbols_and_portable_refinement():
@@ -105,6 +112,60 @@ def test_symbol_cannot_shadow_an_axis_in_a_bundle_or_document():
     doc["groups"][0]["paths"] = [["a", "freq"], ["b", "freq"]]
     with pytest.raises(ValueError, match=r"ambiguous.*a\.freq"):
         ap.Bundle.from_json(json.dumps(doc))
+
+
+def test_multicomponent_coordinates_cannot_be_shared_as_anonymous_axes():
+    pair = ap.bundle(a=Catalogue, b=Catalogue)
+    refs = ap.Refs(pair)
+    shared = pair.share(sky=(refs.a.positions, refs.b.positions))
+    a = datasets()["catalogue"]
+    b = a.copy(deep=True)
+    assert shared.match(a=a, b=b).check_coordinates().resolution == "unique"
+    for name in ("ra", "dec"):
+        b[name].attrs["frame"] = "Galactic"
+    assert shared.match(a=a, b=b).validation == "invalid"
+    with pytest.raises(ValueError, match="component.*positions"):
+        pair.share(sky=(refs.a["positions.ra"], refs.b["positions.dec"]))
+    with pytest.raises(ValueError, match="component.*positions"):
+        pair.refine(ap.Aligned(refs.a["positions.ra"], refs.b["positions.ra"], atol=1))
+    doc = json.loads(shared.to_json())
+    doc["groups"][0]["paths"] = [["a", "positions.ra"], ["b", "positions.dec"]]
+    with pytest.raises(ValueError, match="component.*positions"):
+        ap.Bundle.from_json(json.dumps(doc))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_only_context_checking_the_bound_attribute_can_stand_in_for_a_property(reverse):
+    @ap.dataset
+    class WithFrame:
+        x = ap.Axis(source="x", frame=ap.ValueVar(), context=("observer",))
+
+    @ap.dataset
+    class WithoutFrame:
+        x = ap.Axis(source="x", context=("observer",))
+
+    @ap.dataset
+    class WithObserver:
+        freq = apr.Frequency(source="nu", frame=apr.SpectralFrame())
+
+    a, b = (WithoutFrame, WithFrame) if reverse else (WithFrame, WithoutFrame)
+    pair = ap.bundle(a=a, b=b)
+    refs = ap.Refs(pair)
+    shared = ap.Bundle.from_json(pair.share(v=(refs.a.x, refs.b.x)).to_json())
+
+    def node(frame):
+        return xr.Dataset(coords={"x": ("d", [1.0], {"observer": "same", "frame": frame})})
+
+    report = shared.match(a=node("ICRS"), b=node("Galactic"))
+    assert report.validation == "invalid" and "properties" in report.explain()
+
+    a, b = (Spectrum, WithObserver) if reverse else (WithObserver, Spectrum)
+    pair = ap.bundle(a=a, b=b)
+    refs = ap.Refs(pair)
+    shared = ap.Bundle.from_json(pair.share(v=(refs.a.freq, refs.b.freq)).to_json())
+    ds = spectrum([1.0])
+    assert shared.match(a=ds, b=ds).check_coordinates().resolution == "unique"
+    assert shared.match(a=ds, b=spectrum([1.0], observer="BARY")).validation == "invalid"
 
 
 @pytest.mark.parametrize("name", ["unit", "dtype", "size"])
@@ -271,6 +332,27 @@ def test_joint_metadata_candidates_must_satisfy_all_shares_at_once():
     assert result.telescope == "B" and result.field == 2
 
 
+def test_independent_proven_ambiguities_do_not_materialize_the_cartesian_product():
+    @ap.dataset
+    class Pick:
+        value = ap.Array(())
+
+    ds = xr.Dataset({f"x{i}": i for i in range(16)})
+    pair = ap.bundle(a=Pick, b=Pick, c=Pick, d=Pick)
+    report = pair.match(a=ds, b=ds, c=ds, d=ds)
+    assert report.validation == "valid" and report.resolution == "ambiguous"
+    assert len(report._rows) <= 2
+    with pytest.raises(ValueError, match="ambiguous"):
+        report.bind()
+
+    mixed = ap.bundle(a=Pick, b=Pick, c=Spectrum)
+    for value, expected in [(1, "ambiguous"), (-1, "invalid")]:
+        pending = mixed.match(a=ds, b=ds, c=spectrum([value]))
+        assert pending.resolution == "incomplete"
+        assert pending.pending_coordinates == ("c.freq",)
+        assert pending.check_coordinates().resolution == expected
+
+
 def test_grid_shares_require_all_pairs_and_are_order_independent():
     b = ap.bundle(a=Image, b=Image, c=Image)
     r = ap.Refs(b)
@@ -328,6 +410,70 @@ def test_cross_axis_integer_coordinates_retain_single_steps_above_float_precisio
     for value in (np.inf, np.nan):
         b = xr.Dataset(coords={"tick": ("m", [value])})
         assert exact.match(a=a, b=b).check_coordinates().validation == "invalid"
+
+
+def test_exact_shares_do_not_promote_integer_ticks_to_complex_or_temporal_values():
+    @ap.dataset
+    class Samples:
+        tick = ap.Axis(source="tick")
+
+    pair = ap.bundle(a=Samples, b=Samples)
+    r = ap.Refs(pair)
+    exact = pair.share(ticks=(r.a.tick, r.b.tick))
+
+    def ticks(value):
+        return xr.Dataset(coords={"tick": ("i", [value])})
+
+    for left, right in [
+        (2**53 + 1, complex(2**53)),
+        (2, 2 + 1j),
+        (2, np.timedelta64(2, "s")),
+    ]:
+        for a, b in [(left, right), (right, left)]:
+            report = exact.match(a=ticks(a), b=ticks(b)).check_coordinates()
+            assert report.validation == "invalid" and "ticks" in report.explain()
+    assert exact.match(a=ticks(2), b=ticks(2 + 0j)).check_coordinates().resolution == "unique"
+
+
+def test_temporal_overflow_rejects_only_the_incompatible_candidate():
+    @ap.dataset
+    class Times:
+        t = ap.Axis(source="t")
+
+    pair = ap.bundle(a=Times, b=Times.with_sources(t=("bad", "good")))
+    r = ap.Refs(pair)
+    shared = pair.share(time=(r.a.t, r.b.t))
+    a = xr.Dataset(coords={"t": ("n", np.array(["2500"], dtype="datetime64[s]"))})
+    # The first candidate is exactly the wrapped nanosecond representation.
+    bad = np.array(["1915-06-14T00:25:26.290448384"], dtype="datetime64[ns]")
+    good = np.array(["2500"], dtype="datetime64[ms]")
+    b = xr.Dataset(coords={"bad": ("m", bad), "good": ("m", good)})
+    assert shared.match(a=a, b=b).check_coordinates().bind().b["t"].name == "good"
+    failed = shared.match(a=a, b=b.drop_vars("good")).check_coordinates()
+    assert failed.validation == "invalid" and "bad" in failed.explain()
+
+
+@pytest.mark.parametrize("scaled", [False, True])
+def test_axis_dtype_symbol_supplies_the_numeric_kinds_for_alignment(scaled):
+    @ap.dataset
+    class Samples:
+        t = ap.Axis(
+            source="t",
+            dtype=ap.DTypeVar("T", kinds="f"),
+            scales=(("s", 1), ("ms", 0.001)) if scaled else (),
+        )
+
+    pair = ap.bundle(a=Samples, b=Samples)
+    r = ap.Refs(pair)
+    aligned = ap.Bundle.from_json(pair.refine(ap.Aligned(r.a.t, r.b.t, atol=0.1)).to_json())
+    a = xr.Dataset(coords={"t": ("n", [1.0], {"units": "s"})})
+
+    def seconds(value):
+        units, factor = ("ms", 1000) if scaled else ("s", 1)
+        return xr.Dataset(coords={"t": ("m", [value * factor], {"units": units})})
+
+    assert aligned.match(a=a, b=seconds(1.05)).check_coordinates().resolution == "unique"
+    assert aligned.match(a=a, b=seconds(1.2)).check_coordinates().validation == "invalid"
 
 
 def test_time_scale_and_spectral_frame_are_independent_shared_properties():

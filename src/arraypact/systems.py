@@ -218,13 +218,9 @@ def validate_systems(systems, roles):
                     for a in roles
                 ):
                     raise ValueError(f"{s.name}: property missing on {role}")
+            kinds = coord.field(role).kinds
             if s.vocabularies:
-                if (
-                    coord.values is None
-                    or role != s.name
-                    or not coord.kinds
-                    or set(coord.kinds) - set("UT")
-                ):
+                if coord.values is None or role != s.name or not kinds or set(kinds) - set("UT"):
                     raise ValueError("categorical systems need an explicitly checked string axis")
                 for key, (_, symbol) in zip(s.context, s.properties, strict=True):
                     if not any(
@@ -236,7 +232,7 @@ def validate_systems(systems, roles):
                         for a in roles
                     ):
                         raise ValueError("missing categorical metadata binding")
-            if s.scales and (not coord.kinds or set(coord.kinds) - set("fiu")):
+            if s.scales and (not kinds or set(kinds) - set("fiu")):
                 raise ValueError("unit scaling requires a real numeric coordinate")
         if s.external:
             for _, symbol in s.properties:

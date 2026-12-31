@@ -1,6 +1,7 @@
 """Coordinate declarations preserve domain membership, frame evidence and laziness."""
 
 import json
+from copy import copy
 from dataclasses import replace
 
 import arraypact_radio as apr
@@ -269,6 +270,37 @@ def test_axis_hierarchy_and_scientific_domains():
         apr.Stokes(labels=("XX",))
     with pytest.raises(ValueError):
         apr.Correlation(basis=ap.ValueVar(kind="polarization_basis", allowed=("unknown",)))
+
+
+def test_copied_axis_is_an_independent_dimension_symbol():
+    @ap.dataset
+    class Plane:
+        row = ap.Axis()
+        column = copy(row)
+        data = ap.Array((row, column), source="pixels")
+
+    ds = xr.Dataset(
+        {"pixels": (("y", "x"), np.zeros((2, 3)))},
+        coords={"x": [1, 2, 3], "y": [4, 5]},
+    )
+    view = Plane.match(ds).bind()
+    assert view.dims == {"row": "y", "column": "x"}
+    assert (view["row"].name, view["column"].name) == ("y", "x")
+
+
+def test_categorical_system_uses_effective_string_kinds():
+    @ap.dataset
+    class Feeds:
+        feed = replace(apr.Receptor(source="p"), kinds="", dtype=ap.DTypeVar("T", kinds="U"))
+
+    schema = ap.Schema.from_json(Feeds.to_json())
+
+    def check(labels):
+        ds = xr.Dataset(coords={"p": ("d", labels, {"basis": "linear"})})
+        return schema.match(ds).check_coordinates()
+
+    assert check(["X", "Y"]).resolution == "unique"
+    assert check(["R", "L"]).validation == "invalid"
 
 
 def test_compatibility_accounts_for_membership_and_parameterized_frames():
