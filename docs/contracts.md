@@ -249,6 +249,8 @@ Exact sharing compares stored coordinate values at their declared scales.
 ArrayPact preserves differences that could disappear if both vectors were
 rounded to a common floating-point representation. Use `Aligned` with an
 explicit tolerance in the common unit when the inputs were rounded independently.
+Time intervals and integer counts are distinct. A temporal comparison that
+overflows its common unit rejects only that candidate.
 
 `bundle.refine(ap.Keyed(left, right, by=(left_key, right_key)))` compares two
 one-dimensional roles in distinct members by their row identifiers. Each
@@ -258,17 +260,17 @@ requires unique, non-null identifiers and exact coverage on both sides,
 then compares each pair of non-null values at the declared scales. The matched
 objects keep their row order and layout. See the [cube and channel-noise
 tutorial](tutorials/tables.md) for a mixed bundle.
-Time intervals and integer counts are distinct. A temporal comparison that
-overflows its common unit rejects only that candidate.
 
-Pass one dataset or DataTree node per member to `match()`. The matcher retains
-only jointly possible bindings. For independent members with all checks
-complete, two alternatives suffice to establish ambiguity. Restrict selectors
-for large searches involving shared or pending checks. Explicit coordinate checks
-read the selected coordinate arrays in native order. They never align
-datasets by xarray indexes. A unique proven combination yields a bound view
-with `members` and `symbols`. A shared axis returns its native coordinates in
-declaration order. See the [three-member example](tutorials/bundle.md).
+Pass the opened object for each member's schema to `match()`: an xarray
+Dataset or DataTree node, a pandas DataFrame, or a PyArrow Table. The matcher
+retains only jointly possible bindings. For independent members with all
+checks complete, two alternatives suffice to establish ambiguity. Restrict
+selectors for large searches involving shared or pending checks.
+`check_coordinates()` reads the selected vectors in native order. A keyed
+check reads both the identifier and coordinate vectors and uses identifiers
+to pair values for comparison. A unique proven combination yields a bound
+view with `members` and `symbols`. A shared axis returns its native
+coordinates in declaration order. See the [three-member example](tutorials/bundle.md).
 
 ## Dtypes and units
 
