@@ -26,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
         ("tutorial_related", ("RMS axes ('row',)", "factor 1000.0")),
         ("tutorial_conversion", ("complex128", "mV", "0.001")),
         ("tutorial_velocity", ("Pending coordinates", "29979.2458", "strictly")),
+        (
+            "tutorial_tables",
+            ("noise.channel", "Series in table order", "ChunkedArray in table order"),
+        ),
     ],
 )
 def test_tutorial(script, output):

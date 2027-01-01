@@ -1,8 +1,9 @@
 # ArrayPact
 
-ArrayPact declares what a scientific dataset must contain, matches those
-requirements against an xarray `Dataset` or a `DataTree` node, and lets you
-inspect dtype and unit conversions before applying them.
+ArrayPact declares what scientific data must contain and matches those
+requirements against xarray datasets, DataTree nodes, and native pandas
+or PyArrow tables. Its dataset conversion plans make dtype and unit
+changes inspectable before applying them.
 
 | Distribution | Python import | Purpose |
 | --- | --- | --- |
@@ -51,6 +52,7 @@ assert Samples.match(wrong).validation == "invalid"
 - [Plan and replay a conversion](docs/tutorials/conversion.md) with shared dtypes, unit scaling, and JSON ([script](examples/tutorial_conversion.py)).
 - [Check signed velocities](docs/tutorials/velocity.md) on the frequency axis of a DataTree node ([script](examples/tutorial_velocity.py)).
 - [Share a frame and channel centres](docs/tutorials/bundle.md) across a catalogue, image and visibility dataset ([script](examples/tutorial_bundle.py)).
+- [Verify channel noise by identifier](docs/tutorials/tables.md) in a cube and a shuffled pandas or PyArrow table ([script](examples/tutorial_tables.py)).
 
 See [installation](docs/installation.md) for development and local wheels.
 The `arraypact[units]` extra uses Pint to author schemas with unit expressions.
@@ -59,8 +61,9 @@ including schemas originally written with the radio factories.
 
 ## Scope
 
-Each schema matches the structure and metadata of one node. `ap.bundle`
-combines existing schemas and checks shared symbols across their nodes.
+Each schema matches the structure and metadata of one node or already-open
+table. `ap.bundle` combines existing schemas and verifies relationships
+across selected inputs.
 Explicit checks read coordinate values or ask a reader for grid evidence.
 Conversion plans operate on existing numeric
 arrays and support casts within a dtype kind and multiplicative unit scaling.

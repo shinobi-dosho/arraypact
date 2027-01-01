@@ -51,6 +51,35 @@ Each related array owns a physical source. Within a connected family of
 intentional aliases. Shared axes describe stored dimensions with no implicit
 averaging, broadcasting or reshape.
 
+## Native tables
+
+`@ap.table` compiles requirements for one already-open pandas DataFrame or
+PyArrow Table. Use `ap.Column` for payload columns and `ap.Axis` for coordinate
+columns on the implicit `row` dimension. Inspect its length with
+`ap.Refs(schema).dim("row").size`. Source selectors, scalar keys, dtype
+symbols and unit rules work as they do for dataset roles. Table contracts
+have their own input model. Conversion plans apply to datasets.
+
+Set `key=True` on one column to require unique, non-null row identifiers
+of a single integer or text type. An empty column satisfies the key check.
+The DataFrame index has no role in matching. Key checks run in
+`check_coordinates()`; projecting away the key keeps its check pending.
+Use pandas `StringDtype` and Arrow string types for portable `kinds="U"`.
+A pandas object column can serve as a key with `kinds=""` or `kinds="O"`
+when the explicit check verifies homogeneous integer or text identifiers.
+Nullable primitive dtypes retain their logical kinds in metadata and native
+columns retain their original nulls. Supported kinds include booleans,
+integers, floats, strings, timezone-free timestamps and durations, plus
+pandas NumPy complex columns. Unsupported types such as nested Arrow
+columns can appear as extra fields. Each table needs unique column labels.
+
+For pandas, set table attributes in `DataFrame.attrs` and supply per-column
+attributes as a mapping under `DataFrame.attrs["columns"][column_name]`. For
+PyArrow, use UTF-8 string metadata on the schema or the individual field.
+Provide units and scientific reference frames explicitly. Match reports use
+source paths such as `("columns", "centre")`. Bound columns are pandas
+Series or PyArrow ChunkedArrays in the stored row order.
+
 ## Shared scalar metadata
 
 Use `ap.Key` to require an attribute and `bind=` to relate its value to
@@ -218,6 +247,15 @@ Exact sharing compares stored coordinate values at their declared scales.
 ArrayPact preserves differences that could disappear if both vectors were
 rounded to a common floating-point representation. Use `Aligned` with an
 explicit tolerance in the common unit when the inputs were rounded independently.
+
+`bundle.refine(ap.Keyed(left, right, by=(left_key, right_key)))` compares two
+one-dimensional roles in distinct members by their row identifiers. Each
+key is a distinct role on its local value axis. Domain lengths and coordinate
+metadata can rule out a match immediately. The explicit coordinate check
+requires unique, non-null identifiers and exact coverage on both sides,
+then compares each pair of values at the declared scales. The matched
+objects keep their row order and layout. See the [cube and channel-noise
+tutorial](tutorials/tables.md) for a mixed bundle.
 Time intervals and integer counts are distinct. A temporal comparison that
 overflows its common unit rejects only that candidate.
 

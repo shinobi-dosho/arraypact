@@ -13,6 +13,8 @@ from types import MappingProxyType
 
 import xarray as xr
 
+from ._tables import TableView
+
 
 @dataclass(frozen=True)
 class SizeRef:
@@ -119,7 +121,7 @@ def check_refs(fields: tuple[Field, ...]) -> None:
                     raise ValueError(f"conflicting definitions of slot {ref.key!r}")
 
 
-def match_node(node: xr.Dataset | xr.DataTree, fields: tuple[Field, ...]) -> Match:
+def match_node(node: xr.Dataset | xr.DataTree | TableView, fields: tuple[Field, ...]) -> Match:
     """Match a compiled pattern using metadata and a fresh local binding table."""
     check_refs(fields)
     path, ds = (node.path, node.to_dataset()) if isinstance(node, xr.DataTree) else ("/", node)
@@ -127,12 +129,17 @@ def match_node(node: xr.Dataset | xr.DataTree, fields: tuple[Field, ...]) -> Mat
     errors, pending = [], []
     for field in fields:
         site = f"{path.rstrip('/')}/{field.name}"
-        collection = ds.coords if field.coord else ds.data_vars
+        tabular = isinstance(ds, TableView)
+        collection = ds.variables if tabular else ds.coords if field.coord else ds.data_vars
         if field.name not in collection:
             if not field.optional:
-                errors.append(f"{site}: missing {'coordinate' if field.coord else 'data variable'}")
+                kind = "column" if tabular else "coordinate" if field.coord else "data variable"
+                errors.append(f"{site}: missing {kind}")
             continue
         var = ds.variables[field.name]
+        if tabular and var.dtype is None:
+            errors.append(f"{site}: {var.error or 'unsupported column dtype'}")
+            continue
         if field.kinds and var.dtype.kind not in field.kinds:
             errors.append(f"{site}: expected dtype kind in {field.kinds!r}, got {var.dtype}")
         try:

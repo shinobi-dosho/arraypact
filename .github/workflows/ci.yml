@@ -114,7 +114,7 @@ jobs:
       # green job mean the same thing.
       - name: Export locked dependencies
         run: |
-          uv export --frozen --all-packages --extra units --no-emit-workspace --no-default-groups \
+          uv export --frozen --all-packages --extra units --extra tables --no-emit-workspace --no-default-groups \
             --no-hashes --format requirements-txt -o requirements-audit.txt
           cat requirements-audit.txt
 

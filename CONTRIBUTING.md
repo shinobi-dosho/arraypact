@@ -58,7 +58,8 @@ separate pinned tool universe). It runs two checks.
   as CI. To fix a format failure, run `uv run ruff format <file>` and stage the
   updated file.
 - **audit** — `uv lock --check` then `pip-audit` over the locked runtime
-  dependencies for both distributions, including the `units` extra. It runs
+  dependencies for both distributions, including the `units` and `tables`
+  extras. It runs
   when the commit touches either workspace manifest or `uv.lock`.
 
 `git commit --no-verify` bypasses the hook. CI runs lint and tests with

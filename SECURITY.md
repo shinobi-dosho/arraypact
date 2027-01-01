@@ -33,8 +33,9 @@ authoring module or executes code named in a document. Plan replay rebuilds the
 plan from the schema, requested targets and current node metadata, then checks
 the rebuilt result before applying it.
 
-The core has no shell commands or dataset writers. It accepts xarray objects
-already opened by the caller. Callers are responsible for the safety of storage
+The core has no shell commands or dataset writers. It accepts xarray objects,
+pandas DataFrames and PyArrow Tables already opened by the caller. Callers are
+responsible for the safety of storage
 backends and the scientific trustworthiness of supplied schemas, metadata and
 unit tables. Coordinate validation loads the requested vectors into memory, and
 large unconstrained searches can use substantial resources. Apply input size
@@ -49,7 +50,8 @@ explicitly invoked.
 Runtime dependencies are pinned in `uv.lock` and audited by `pip-audit`, run
 both by `.githooks/pre-commit` (on commits touching a workspace manifest or
 `uv.lock`) and by the `audit` CI job. Both audit the locked external runtime
-dependencies for both distributions, including the optional `units` extra.
+dependencies for both distributions, including the optional `units` and
+`tables` extras.
 
 When an advisory lands, raise the floor in `pyproject.toml` as well as
 regenerating the lock: the lock alone protects this repo's checkouts, but a

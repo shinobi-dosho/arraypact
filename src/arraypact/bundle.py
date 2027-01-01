@@ -17,6 +17,7 @@ from .metadata import Scalar, ValueRule, ValueVar, literal
 from .roles import Attr, Bound, Coord, Report, Schema, Var, _value_domains
 from .systems import GridPair, GridResult, System, check_pairs, describe_pair, names, views
 from .units import Unit
+from .values import IDENTIFIER_KINDS, identifier_index
 
 Path = tuple[str, ...]
 
@@ -72,7 +73,7 @@ def _resolve(member, schema, role, prop=None):
                 )
         if (
             system is None
-            and isinstance(var, Coord)
+            and (isinstance(var, Coord) or schema.model == "table" and isinstance(var, Var))
             and len(var.dims) == 1
             and isinstance(var.dims[0], DimRef)
         ):
@@ -132,6 +133,7 @@ class _Group:
     paths: tuple[Path, ...]
     atol: float | None = None
     fixed: Scalar | None = None
+    by: tuple[Path, Path] | None = None
     _typed: tuple | None = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -155,11 +157,65 @@ def Aligned(left: _Reference, right: _Reference, *, atol: float) -> _Alignment:
     return _Alignment(left._bundle._scope, _Group(None, (left._path, right._path), atol))
 
 
+def Keyed(left: _Reference, right: _Reference, *, by: tuple[_Reference, _Reference]) -> _Alignment:
+    """Compare two coordinate vectors exactly by unique integer or text identifiers."""
+    if (
+        type(by) is not tuple
+        or len(by) != 2
+        or any(not isinstance(ref, _Reference) for ref in (left, right, *by))
+    ):
+        raise TypeError("expected two coordinate references and a pair of key references")
+    if any(ref._bundle._scope is not left._bundle._scope for ref in (right, *by)):
+        raise TypeError("expected coordinate and key references in one bundle")
+    return _Alignment(
+        left._bundle._scope,
+        _Group(None, (left._path, right._path), by=(by[0]._path, by[1]._path)),
+    )
+
+
+def _check_keyed(slots, group, schemas):
+    if (
+        group.name is not None
+        or group.atol is not None
+        or group.fixed is not None
+        or len(slots) != 2
+        or slots[0].member == slots[1].member
+        or type(group.by) is not tuple
+        or len(group.by) != 2
+    ):
+        raise ValueError("keyed alignment requires two coordinate systems in distinct members")
+    for slot, path in zip(slots, group.by, strict=True):
+        if (
+            slot.system is None
+            or len(slot.system.dims) != 1
+            or len(slot.system.coordinates) != 1
+            or type(path) is not tuple
+            or len(path) != 2
+            or not all(type(k) is str and k for k in path)
+            or path[0] != slot.member
+            or path[1] == slot.system.coordinates[0]
+        ):
+            raise ValueError("each key must name a distinct local role on the coordinate axis")
+        key = next((r for r in schemas[slot.member].roles if r.role == path[1]), None)
+        if (
+            not isinstance(key, Var)
+            or len(key.dims) != 1
+            or not isinstance(key.dims[0], DimRef)
+            or key.dims[0].key != slot.system.dims[0]
+        ):
+            raise ValueError("each key must use the same local axis as its coordinate")
+        kinds = key.field(key.role).kinds
+        if kinds and not set(kinds).intersection(IDENTIFIER_KINDS):
+            raise ValueError("keyed alignment requires integer or text identifiers")
+
+
 def _check_slots(slots, group, schemas):
     first = slots[0]
     if any(s.kind != first.kind for s in slots):
         raise TypeError("cannot share different kinds of requirements")
-    if group.atol is not None:
+    if group.by is not None:
+        _check_keyed(slots, group, schemas)
+    elif group.atol is not None:
         if (
             group.name is not None
             or len(slots) != 2
@@ -343,11 +399,14 @@ class Bundle:
 
     def to_json(self) -> str:
         """Serialize member schemas and typed, local sharing paths as data."""
+        keyed = any(g.by is not None for g in self._groups)
         doc = {
-            "format": "arraypact/bundle/v1",
+            "format": "arraypact/bundle/v2" if keyed else "arraypact/bundle/v1",
             "members": [[key, json.loads(schema.to_json())] for key, schema in self.members],
             "groups": [
-                {"name": g.name, "paths": g.paths, "atol": g.atol, "fixed": g.fixed}
+                {"kind": "keyed", "paths": g.paths, "by": g.by}
+                if g.by is not None
+                else {"name": g.name, "paths": g.paths, "atol": g.atol, "fixed": g.fixed}
                 for g in self._groups
             ],
         }
@@ -360,7 +419,8 @@ class Bundle:
 
         doc = json.loads(document, object_pairs_hook=_unique, parse_constant=_unexpected)
         _members(doc, ("format", "members", "groups"))
-        if doc["format"] != "arraypact/bundle/v1":
+        keyed = doc["format"] == "arraypact/bundle/v2"
+        if not keyed and doc["format"] != "arraypact/bundle/v1":
             raise ValueError("unsupported bundle format")
         members = []
         for pair in _tuple(doc["members"]):
@@ -368,14 +428,22 @@ class Bundle:
             members.append((_str(name), Schema.from_json(json.dumps(spec, allow_nan=False))))
         groups = []
         for record in _tuple(doc["groups"]):
+            if keyed and isinstance(record, dict) and record.get("kind") == "keyed":
+                _members(record, ("kind", "paths", "by"))
+                paths = tuple(_tuple(path) for path in _tuple(record["paths"]))
+                by = tuple(_tuple(path) for path in _tuple(record["by"]))
+                groups.append(_Group(None, paths, by=by))
+                continue
             _members(record, ("name", "paths", "atol", "fixed"))
             paths = tuple(_tuple(path) for path in _tuple(record["paths"]))
             groups.append(_Group(record["name"], paths, record["atol"], record["fixed"]))
+        if keyed and not any(g.by is not None for g in groups):
+            raise ValueError("expected a keyed alignment")
         return cls(tuple(members), tuple(groups))
 
 
 def bundle(**members: Schema) -> Bundle:
-    """Compose existing dataset contracts without modifying their local scopes."""
+    """Compose dataset and table contracts without modifying their local scopes."""
     return Bundle(tuple(members.items()))
 
 
@@ -396,10 +464,18 @@ class _Vector:
 
 
 @dataclass(frozen=True)
+class _Comparison:
+    label: str
+    coordinates: tuple[_Vector, ...]
+    atol: float
+    keys: tuple[_Vector, ...] = ()
+
+
+@dataclass(frozen=True)
 class _Row:
     branches: tuple[Match, ...]
     bindings: tuple[tuple[str, object], ...]
-    comparisons: tuple[tuple[str, tuple[_Vector, ...], float], ...]
+    comparisons: tuple[_Comparison, ...]
     grids: tuple[GridPair, ...]
     missing: tuple[str, ...]
 
@@ -509,7 +585,7 @@ def _candidate(bundle, reports, branches):
         return text
 
     for group, slots in zip(bundle._groups, bundle._slots, strict=True):
-        label = group.name or "alignment"
+        label = group.name or ("keyed alignment" if group.by is not None else "alignment")
         where = tuple(".".join(p) for p in group.paths)
         atol = group.atol or 0.0
         first = slots[0]
@@ -591,7 +667,15 @@ def _candidate(bundle, reports, branches):
                 vectors.append(_Vector(s.member, role, location(s.member, role)[1], factor))
             if any(c != contexts[0] for c in contexts):
                 raise ValueError(f"{label}: incompatible coordinate metadata {where}: {contexts}")
-            comparisons.append((label, tuple(vectors), atol))
+            keys = []
+            for (member, role), coord in zip(group.by or (), vectors, strict=group.by is not None):
+                source = location(member, role)[1]
+                if source == coord.source:
+                    raise ValueError(f"{label}: {member}.{role} and {coord} share a column/array")
+                if array(member, role).dtype.kind not in IDENTIFIER_KINDS:
+                    raise ValueError(f"{label}: {member}.{role} needs an integer or text key")
+                keys.append(_Vector(member, role, source, None))
+            comparisons.append(_Comparison(label, tuple(vectors), atol, tuple(keys)))
         if group.name:
             bindings.append((label, _Coordinates(tuple((s.member, s.name) for s in slots))))
     return _Row(
@@ -643,8 +727,8 @@ class BundleReport:
                 local = self._reports[name]._select((b,))
                 for role in local.pending_coordinates:
                     pending[f"{name}.{role}"] = None
-            for _, vectors, _ in row.comparisons:
-                for v in vectors:
+            for comparison in row.comparisons:
+                for v in (*comparison.coordinates, *comparison.keys):
                     pending[f"{v.member}.{v.role}"] = None
         return tuple(pending)
 
@@ -684,7 +768,7 @@ class BundleReport:
         return "\n".join(dict.fromkeys(lines))
 
     def check_coordinates(self) -> BundleReport:
-        """Evaluate local and cross-dataset checks, reading each selected vector once."""
+        """Evaluate local and cross-member checks, reading each selected vector once."""
         if not self.pending_coordinates:
             return self
         caches = {name: {} for name in self._reports}
@@ -698,18 +782,39 @@ class BundleReport:
                 cache[v.source] = self._reports[v.member]._ds.variables[v.source].to_numpy()
             return cache[v.source]
 
-        def compare(label, items, atol):
+        def compare(comparison):
+            label, items, atol = comparison.label, comparison.coordinates, comparison.atol
+            order = None
+            if comparison.keys:
+                indices = []
+                for key in comparison.keys:
+                    try:
+                        indices.append(identifier_index(vector(key)))
+                    except ValueError as exc:
+                        return f"{label}: {key}: {exc}"
+                left, right = indices
+                if left.keys() != right.keys():
+                    return f"{label}: identifier coverage differs for " + " and ".join(
+                        map(str, comparison.keys)
+                    )
+                order = np.fromiter((right[key] for key in left), dtype=np.intp, count=len(left))
             first = vector(items[0])
             for item in items[1:]:
                 other = vector(item)
-                if (item.factor is not None or atol) and not (
-                    np.isfinite(other).all() and np.isfinite(first).all()
-                ):
-                    return f"{label}: nonfinite coordinate in {items[0]} or {item}"
                 if first.shape != other.shape:
                     return f"{label}: coordinate shapes differ for {items[0]} and {item}"
+                if (item.factor is not None or atol) and not (
+                    first.dtype.kind in "biufc"
+                    and other.dtype.kind in "biufc"
+                    and np.isfinite(other).all()
+                    and np.isfinite(first).all()
+                ):
+                    return f"{label}: expected finite numeric coordinates in {items[0]} and {item}"
+                if order is not None:
+                    other = other[order]
                 if not _same_coordinates(first, other, items[0].factor, item.factor, atol):
-                    return f"{label}: ordered coordinates differ for {items[0]} and {item}"
+                    mode = "keyed" if order is not None else "ordered"
+                    return f"{label}: {mode} coordinates differ for {items[0]} and {item}"
             return None
 
         for row in self._rows:
@@ -727,7 +832,7 @@ class BundleReport:
                 branches.append(result.choice.branches[0])
             else:
                 for comparison in row.comparisons:
-                    if failure := compare(*comparison):
+                    if failure := compare(comparison):
                         failures.add(failure)
                         break
                 else:
@@ -753,7 +858,7 @@ class BundleReport:
         )
 
     def bind(self) -> BundleBound:
-        """Return original arrays from the single proven joint candidate."""
+        """Return native objects from the single proven joint candidate."""
         if self.resolution != "unique":
             raise ValueError(self.explain())
         (row,) = self._rows

@@ -1,13 +1,17 @@
 # Core API reference
 
-Use `import arraypact as ap`. Start with `ap.dataset` for Python declarations
-or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
-`ap.Schema.plan` to work with the resulting schema.
+Use `import arraypact as ap`. Start with `ap.dataset` or `ap.table` for Python
+declarations, or `ap.Schema.from_json` for a portable contract. Use
+`ap.Schema.match` to check inputs or `ap.Schema.plan` to plan dataset conversions.
 
 ## Author a schema
 
 ```{eval-rst}
 .. autofunction:: arraypact.dataset
+
+.. autofunction:: arraypact.table
+
+.. autoclass:: arraypact.Column
 
 .. autoclass:: arraypact.Dim
    :members:
@@ -74,6 +78,8 @@ or `ap.Schema.from_json` for a portable contract. Use `ap.Schema.match` or
    :members:
 
 .. autofunction:: arraypact.Aligned
+
+.. autofunction:: arraypact.Keyed
 
 .. autoclass:: arraypact.BundleReport
    :members:
