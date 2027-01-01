@@ -1,6 +1,6 @@
-"""Compile schema declarations and match them to one xarray Dataset or DataTree node."""
+"""Compile and match scientific array and table contracts."""
 
-from .bundle import Aligned, Bundle, BundleBound, BundleReport, bundle
+from .bundle import Aligned, Bundle, BundleBound, BundleReport, Keyed, bundle
 from .compatibility import Compatibility
 from .conversion import ConversionPlan, ConversionStep
 from .declare import (
@@ -8,12 +8,14 @@ from .declare import (
     ArrayOf,
     Auxiliary,
     Axis,
+    Column,
     CoordinateSystem,
     Dim,
     Grid,
     Key,
     Source,
     dataset,
+    table,
 )
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .inference import Inference
@@ -48,6 +50,7 @@ __all__ = (
     "Attr",
     "Auxiliary",
     "Axis",
+    "Column",
     "CoordinateSystem",
     "Grid",
     "GridPair",
@@ -75,6 +78,7 @@ __all__ = (
     "Increasing",
     "Inference",
     "Key",
+    "Keyed",
     "OneOf",
     "Order",
     "PackRef",
@@ -92,4 +96,5 @@ __all__ = (
     "Values",
     "Var",
     "dataset",
+    "table",
 )

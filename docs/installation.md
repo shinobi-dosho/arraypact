@@ -6,6 +6,7 @@ Use Python 3.12 or newer. The repository tests 3.12, 3.13 and 3.14.
 | --- | --- | --- |
 | `arraypact` | `arraypact` | NumPy and xarray |
 | `arraypact[units]` | `arraypact` | Core and Pint for unit-aware authoring and open vocabularies |
+| `arraypact[tables]` | `arraypact` | Core, pandas and PyArrow for native table matching |
 | `arraypact-radio` | `arraypact_radio` | Core at the matching version and NumPy |
 
 Use `import arraypact as ap` for the core. With the radio package installed,
@@ -23,7 +24,7 @@ uv run --locked --no-default-groups python examples/portable.py
 
 For the full set of [tutorials](tutorials/index.md) and developer tools, run
 `uv sync --locked`. The default development group installs both workspace
-packages, the `units` extra, Dask, tests, lint and documentation tools.
+packages, the `units` and `tables` extras, Dask, tests, lint and documentation tools.
 
 ## Build and install local wheels
 

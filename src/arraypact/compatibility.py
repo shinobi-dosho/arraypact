@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ._domains import Choices, Sizes
+from ._tables import COLUMN_KINDS, KEY_KINDS
 from .inference import bounds, propagate, size_rules, solve
 from .matcher import PackRef
 from .predicates import evaluate, leaves
-from .roles import Attr, Coord, FromAttr, _fixed_source, _keys, _value_domains
+from .roles import Attr, Coord, FromAttr, Var, _fixed_source, _keys, _value_domains
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,20 @@ def _selectors(have, need):
     if isinstance(have, FromAttr) or isinstance(need, FromAttr):
         return "unknown"
     return _compare(_keys(have) if have is not None else (), _keys(need))
+
+
+def _dtype_kinds(producer, p, consumer, c):
+    a, b = p.field(p.role).kinds, c.field(c.role).kinds
+    if producer.model == "table":
+        producer_kinds = KEY_KINDS if p.role == producer.row_key else COLUMN_KINDS
+        consumer_kinds = KEY_KINDS if c.role == consumer.row_key else COLUMN_KINDS
+        a = set(producer_kinds).intersection(a or producer_kinds)
+        b = set(consumer_kinds).intersection(b or consumer_kinds)
+        if not a:
+            return "unknown"
+        if not b:
+            return "disjoint"
+    return _compare(a, b)
 
 
 def _attribute_values(pairs, producer, consumer):
@@ -181,6 +196,8 @@ def compare(producer, consumer, mapping, budget):
     names = {name: mapping.get(name, name) for name in need}
     if len(set(names.values())) != len(names):
         raise ValueError("each mapped role needs a distinct producer role")
+    if producer.model != consumer.model:
+        return Compatibility("disjoint", "different input models")
 
     selected = {}
     for role, root in producer._families:
@@ -205,7 +222,10 @@ def compare(producer, consumer, mapping, budget):
         p = have.get(names[name])
         if p is None:
             return Compatibility("unknown", f"no producer guarantee for {name!r}")
-        if type(p) is not type(c):
+        same_table_namespace = (
+            producer.model == "table" and isinstance(p, Var) and isinstance(c, Var)
+        )
+        if type(p) is not type(c) and not same_table_namespace:
             return Compatibility("disjoint", f"{name} has a different role namespace")
         if isinstance(c, Attr):
             if p.owner != names.get(c.owner):
@@ -226,7 +246,7 @@ def compare(producer, consumer, mapping, budget):
                     return Compatibility("unknown", f"shared axis {y.key} is not guaranteed")
             comparisons = {
                 "source": _selectors(p.source, c.source),
-                "dtype kind": _compare(p.field(p.role).kinds, c.field(c.role).kinds),
+                "dtype kind": _dtype_kinds(producer, p, consumer, c),
             }
             if c.of and (not p.of or p.of.parent != names[c.of.parent] or p.of.dtype != c.of.dtype):
                 missing.append(f"related array {name}")
@@ -234,8 +254,11 @@ def compare(producer, consumer, mapping, budget):
                 missing.append(f"dtype relation on {name}")
             if c.units and c.units != p.units:
                 missing.append(f"unit relation on {name}")
-            if isinstance(c, Coord) and c.values and p.values != c.values:
-                a, b = p.values, c.values
+            if name == consumer.row_key and p.role != producer.row_key:
+                missing.append(f"row key on {name}")
+            offered_values = p.values if isinstance(p, Coord) else None
+            if isinstance(c, Coord) and c.values and offered_values != c.values:
+                a, b = offered_values, c.values
                 if (
                     not a
                     or (b.finite and not a.finite)
@@ -270,14 +293,15 @@ def compare(producer, consumer, mapping, budget):
             continue
         if term[0] == "order":
             spec = have[term[1]]
-            if spec.values and spec.values.order == term[2]:
+            values = spec.values if isinstance(spec, Coord) else None
+            if values and values.order == term[2]:
                 continue
             size = domains[spec.dims[0].key]
             if size.singleton() == 1:
                 continue
             opposite = "increasing" if term[2] == "decreasing" else "decreasing"
             if size.lo >= 2 and (
-                (spec.values and spec.values.order == opposite)
+                (values and values.order == opposite)
                 or ("order", spec.role, opposite) in producer.constraints
             ):
                 return Compatibility("disjoint", f"opposite order on {spec.role}")

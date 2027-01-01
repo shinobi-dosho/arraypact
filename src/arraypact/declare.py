@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from ._tables import ROW
 from .dtypes import DTypeExpr, DTypeRule, DTypeVar
 from .matcher import DimRef, SizeRef
 from .metadata import Scalar, ValueRule, ValueVar
@@ -257,6 +258,24 @@ class Array:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Column:
+    """Declare a table column. A key must contain unique, non-null integer or text IDs."""
+
+    kinds: str = ""
+    source: Source = None
+    key: bool = False
+    units: UnitVar | UnitExpr | None = None
+    dtype: DTypeVar | DTypeExpr | None = None
+    attrs: tuple[Key, ...] = ()
+
+    def __post_init__(self):
+        if not isinstance(self.kinds, str) or type(self.key) is not bool:
+            raise TypeError("expected dtype kind codes and a boolean column key flag")
+        if self.units is not None and not isinstance(self.units, (UnitVar, UnitExpr)):
+            raise TypeError("column units must be a UnitVar or unit expression")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _RelatedArray(Array):
     parent: Array
 
@@ -297,9 +316,41 @@ def ArrayOf(
 
 def dataset(cls: type) -> Schema:
     """Compile the class namespace immediately. The return value is a frozen Schema."""
+    return _compile(cls)
+
+
+def table(cls: type) -> Schema:
+    """Compile column and axis declarations on a single implicit row dimension."""
+    return _compile(cls, tabular=True)
+
+
+def _compile(cls, *, tabular=False):
     fields = {k: v for k, v in vars(cls).items() if not k.startswith("_")}
     symbols = {}
     value_names = {}
+    row_key = None
+    if tabular:
+        axis_sizes = set()
+        seen = set()
+        for name, declaration in fields.items():
+            if isinstance(declaration, Column) and declaration.key:
+                if row_key is not None:
+                    raise ValueError("a table can declare only one key column")
+                row_key = name
+            if isinstance(declaration, Axis):
+                if declaration in seen:
+                    raise ValueError(f"{name}: axis already declared")
+                seen.add(declaration)
+                if declaration.name is not None:
+                    raise ValueError("a table axis uses the implicit row dimension")
+                if declaration.size is not None:
+                    axis_sizes.add(declaration.size)
+            elif not isinstance(declaration, (Column, Key, ValueVar, DTypeVar, UnitVar)):
+                raise TypeError(f"unrecognized table declaration {name!r} on {cls.__name__}")
+        if len(axis_sizes) > 1:
+            raise ValueError("table axes specify conflicting row sizes")
+        row = DimRef(ROW, size=next(iter(axis_sizes), None))
+
     # Array declarations compare structurally. Resolve references by object
     # identity so two equal-looking parent declarations remain distinct.
     array_roles = {}
@@ -315,7 +366,9 @@ def dataset(cls: type) -> Schema:
         if isinstance(declaration, Dim):
             if declaration in symbols:
                 raise ValueError(f"{name}: symbol already declared as {symbols[declaration].key!r}")
-            symbols[declaration] = DimRef(name, name=declaration.name, size=declaration.size)
+            symbols[declaration] = (
+                row if tabular else DimRef(name, name=declaration.name, size=declaration.size)
+            )
 
     systems = []
     grid_names = {}
@@ -357,7 +410,9 @@ def dataset(cls: type) -> Schema:
             declaration.coordinates if isinstance(declaration, Auxiliary) else (declaration,)
         )
         for component in components:
-            if isinstance(component, (Axis, Array)) and isinstance(component.units, UnitExpr):
+            if isinstance(component, (Axis, Array, Column)) and isinstance(
+                component.units, UnitExpr
+            ):
                 expr = component.units
                 powers.setdefault(expr.variable, set()).add(expr.power)
 
@@ -493,6 +548,18 @@ def dataset(cls: type) -> Schema:
                     members=members,
                 )
             )
+        elif isinstance(declaration, Column) and tabular:
+            roles.append(
+                Var(
+                    name,
+                    (row,),
+                    declaration.kinds,
+                    declaration.source,
+                    units=compile_units(declaration.units),
+                    dtype=compile_dtype(declaration.dtype),
+                )
+            )
+            compile_attrs(name, declaration.attrs)
         elif isinstance(declaration, Array):
             if any(g not in grid_names for g in declaration._grids):
                 raise ValueError(f"{name}: undeclared grid")
@@ -547,4 +614,9 @@ def dataset(cls: type) -> Schema:
     for var in unit_vars.values():
         if var not in tables:
             raise ValueError(f"unused unit variable {var.name!r}")
-    return Schema(tuple(roles), systems=tuple(systems))
+    return Schema(
+        tuple(roles),
+        systems=tuple(systems),
+        model="table" if tabular else "dataset",
+        row_key=row_key,
+    )

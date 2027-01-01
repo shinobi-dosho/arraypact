@@ -4,7 +4,9 @@ A location is relative to the selected node, for example ("coords", "nu", "attrs
 Name selectors search just one namespace. Missing explicit references never trigger inference.
 """
 
-from collections.abc import Mapping
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from numbers import Integral
@@ -14,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import xarray as xr
 
+from ._tables import KEY_KINDS, ROW, TableView, table_view
 from .dtypes import DTypeRule
 from .inference import Conflict, Inference, infer, propagate, size_rules
 from .matcher import (
@@ -51,9 +54,12 @@ from .systems import (
     validate_systems,
 )
 from .units import Unit, UnitRule
-from .values import Values
+from .values import Values, identifier_index
 
 if TYPE_CHECKING:
+    import pandas as pd
+    import pyarrow as pa
+
     from .compatibility import Compatibility
     from .conversion import ConversionPlan
 
@@ -185,7 +191,13 @@ def _describe(loc: Location) -> str:
     return ".".join(f"{space}[{name!r}]" for space, name in zip(loc[::2], loc[1::2], strict=True))
 
 
-def _names(ds: xr.Dataset, spec: Var) -> tuple[str, ...]:
+def _names(ds: xr.Dataset | TableView, spec: Var) -> tuple[str, ...]:
+    if isinstance(ds, TableView):
+        available, kind = ds.variables, "column"
+    elif isinstance(spec, Coord):
+        available, kind = ds.coords, "coordinate"
+    else:
+        available, kind = ds.data_vars, "data variable"
     source = spec.source
     if isinstance(source, FromAttr):
         value = ds.attrs
@@ -197,24 +209,22 @@ def _names(ds: xr.Dataset, spec: Var) -> tuple[str, ...]:
             value = value[key]
         if not isinstance(value, str):
             raise TypeError(f"{spec.role}: {where} must hold a string name")
-        if value not in (ds.coords if isinstance(spec, Coord) else ds.data_vars):
-            kind = "coordinate" if isinstance(spec, Coord) else "data variable"
+        if value not in available:
             raise ValueError(f"{spec.role}: {where} references missing {kind} {value!r}")
         return (value,)
     if source is not None:
         return _keys(source)
-    available = ds.coords if isinstance(spec, Coord) else ds.data_vars
     return tuple(sorted(k for k in available if isinstance(k, str)))
 
 
 @dataclass(frozen=True)
 class Bound:
-    """Read-only bindings to the original xarray arrays and scalar metadata."""
+    """Read-only bindings to native arrays, columns and scalar metadata."""
 
     path: str
     sources: Mapping[str, Location]
     dims: Mapping[str, str | tuple[str, ...]]
-    _values: Mapping[str, xr.DataArray | Scalar] = field(repr=False)
+    _values: Mapping[str, xr.DataArray | pd.Series | pa.ChunkedArray | Scalar] = field(repr=False)
 
     units: Mapping[str, Unit] = field(default_factory=lambda: MappingProxyType({}))
 
@@ -226,7 +236,7 @@ class Bound:
         """Multiply a source value by this factor to express it in the target role's units."""
         return self.units[source].factor_to(self.units[target])
 
-    def __getitem__(self, role: str) -> xr.DataArray | Scalar:
+    def __getitem__(self, role: str) -> xr.DataArray | pd.Series | pa.ChunkedArray | Scalar:
         return self._values[role]
 
 
@@ -234,10 +244,11 @@ class Bound:
 class Report:
     path: str
     choice: Choice
-    _ds: xr.Dataset = field(repr=False)
+    _ds: xr.Dataset | TableView | None = field(repr=False)
     _roles: tuple[Var | Attr, ...] = field(repr=False)
 
-    _checks: tuple[Coord, ...] = ()
+    # A None rule requires a non-null, unique identifier vector, including if empty.
+    _checks: tuple[tuple[str, Values | None], ...] = ()
     _systems: tuple[System, ...] = ()
     grid_results: tuple[tuple[GridPair, GridResult], ...] = ()
 
@@ -274,7 +285,7 @@ class Report:
     @property
     def pending_coordinates(self) -> tuple[str, ...]:
         """Coordinate roles awaiting a read, including obligations hidden by project()."""
-        roles = dict.fromkeys(s.role for s in self._checks)
+        roles = dict.fromkeys(role for role, _ in self._checks)
         for branch in self.choice.branches:
             for term in branch.deferred:
                 roles.update(dict.fromkeys(leaf[1] for leaf in leaves(term)))
@@ -308,6 +319,12 @@ class Report:
                 name = location[1]
                 if name not in vectors:
                     vectors[name] = self._ds.variables[name].to_numpy()
+                if values is None:
+                    try:
+                        identifier_index(vectors[name])
+                    except ValueError as exc:
+                        return [f"{role} at {_describe(location)}: {exc}"]
+                    return []
                 return [
                     f"{role} at {_describe(location)}: {msg}"
                     for msg in values.errors(vectors[name])
@@ -326,18 +343,18 @@ class Report:
                     return left
                 return combine(op, left, resolve(b, messages))
 
-            for spec in self._checks:
-                failures.extend(check(spec.role, spec.values))
-                if spec.role in categories:
-                    system = categories[spec.role]
-                    loc = branch.bindings[RoleRef(spec.role)]
+            for role, values in self._checks:
+                failures.extend(check(role, values))
+                if role in categories:
+                    system = categories[role]
+                    loc = branch.bindings[RoleRef(role)]
                     attrs = self._ds.variables[loc[1]].attrs
                     # Properties remain operative after projecting away the axis.
                     labels = tuple(attrs[k] for k in system.context)
                     vocabulary = dict(system.vocabularies).get(labels, ())
                     if not vocabulary or not np.isin(vectors[loc[1]], vocabulary).all():
                         failures.append(
-                            f"{spec.role} at {_describe(loc)}: expected labels "
+                            f"{role} at {_describe(loc)}: expected labels "
                             f"from {vocabulary} for {labels}"
                         )
             for term in branch.deferred:
@@ -400,10 +417,11 @@ class Report:
                     symbols[spec.bind.symbol] = values[spec.role]
             else:
                 values[spec.role] = self._ds[loc[1]]
+                metadata = self._ds.variables[loc[1]]
                 if spec.dtype is not None and spec.dtype.binds:
-                    dtypes[spec.dtype.symbol] = values[spec.role].dtype
+                    dtypes[spec.dtype.symbol] = metadata.dtype
                 if spec.units is not None:
-                    units[spec.role] = spec.units.read(values[spec.role].attrs.get("units"))
+                    units[spec.role] = spec.units.read(metadata.attrs.get("units"))
                 dims.update({ref.key: proof.bindings[ref] for ref in spec.dims})
                 for ref in spec.dims:
                     if isinstance(ref, DimRef):
@@ -439,6 +457,8 @@ class Schema:
     roles: tuple[Var | Attr, ...]
     constraints: tuple[tuple, ...] = ()
     systems: tuple[System, ...] = field(default=(), kw_only=True)
+    model: Literal["dataset", "table"] = field(default="dataset", kw_only=True)
+    row_key: str | None = field(default=None, kw_only=True)
     _scope: object = field(default_factory=object, compare=False, repr=False, kw_only=True)
     _families: tuple[tuple[str, str], ...] = field(init=False, repr=False, compare=False)
 
@@ -447,6 +467,30 @@ class Schema:
             raise ValueError("expected a nonempty tuple of roles")
         if len({s.role for s in self.roles}) != len(self.roles):
             raise ValueError("duplicate role")
+        if self.model not in ("dataset", "table"):
+            raise ValueError("unknown schema model")
+        if self.model == "table":
+            columns = {s.role: s for s in self.roles if isinstance(s, Var)}
+            if not columns or any(
+                s.of is not None
+                or type(s.dims) is not tuple
+                or len(s.dims) != 1
+                or not isinstance(s.dims[0], DimRef)
+                or s.dims[0].key != ROW
+                or s.dims[0].name is not None
+                for s in columns.values()
+            ):
+                raise ValueError("a table schema requires columns on one implicit row dimension")
+            if any(s.external or len(s.coordinates) != 1 for s in self.systems):
+                raise ValueError("table systems require a single coordinate column")
+            if self.row_key is not None:
+                if type(self.row_key) is not str or type(columns.get(self.row_key)) is not Var:
+                    raise ValueError("expected a declared column as the table row key")
+                kinds = columns[self.row_key].field(self.row_key).kinds
+                if kinds and not set(kinds).intersection(KEY_KINDS):
+                    raise ValueError("a table row key requires an integer or text dtype")
+        elif self.row_key is not None:
+            raise ValueError("only table schemas can declare a row key")
         arrays = {s.role for s in self.roles if isinstance(s, Var)}
         tables = {}
         anchors = set()
@@ -591,7 +635,7 @@ class Schema:
             ),
         )
 
-    def match(self, node: xr.Dataset | xr.DataTree) -> Report:
+    def match(self, node: xr.Dataset | xr.DataTree | pd.DataFrame | pa.Table) -> Report:
         """Match the observed representation. A successful match never implies a cast."""
         return self._search(node)
 
@@ -608,14 +652,25 @@ class Schema:
 
         return make_plan(self, node, dtypes=dtypes, units=units, casting=casting)
 
-    def _search(self, node, targets=None) -> Report:
+    def _search(self, node, targets=None, *, key_roles: Collection[str] = ()) -> Report:
         """Use the same candidate search for strict and requested representations."""
-        path, ds = (node.path, node.to_dataset()) if isinstance(node, xr.DataTree) else ("/", node)
-        # Freeze the variable map and scalar attributes for subsequent projections.
-        ds = ds.copy(deep=False)
         arrays = [s for s in self.roles if isinstance(s, Var)]
         attrs = [s for s in self.roles if isinstance(s, Attr)]
         exports = tuple(RoleRef(s.role) for s in self.roles)
+        path = "/"
+        try:
+            if self.model == "table":
+                ds = table_view(node)
+            elif isinstance(node, (xr.Dataset, xr.DataTree)):
+                if isinstance(node, xr.DataTree):
+                    path, node = node.path, node.to_dataset()
+                # Freeze the variable map and attributes for subsequent projections.
+                ds = node.copy(deep=False)
+            else:
+                raise TypeError("expected an xarray Dataset or DataTree for a dataset schema")
+        except (ValueError, TypeError) as exc:
+            branch = Match(path, MappingProxyType({}), (str(exc),), ())
+            return Report(path, summarize((branch,), exports), None, self.roles)
         options, errors, survivors = {}, set(), []
         for s in arrays:
             try:
@@ -804,8 +859,28 @@ class Schema:
                     visit(rest, fields, {**locations, spec.role: loc}, result, branch)
                 return
 
-            space = "coords" if isinstance(spec, Coord) else "data_vars"
+            space = (
+                "columns"
+                if isinstance(ds, TableView)
+                else ("coords" if isinstance(spec, Coord) else "data_vars")
+            )
+            key_role = spec.role == self.row_key or spec.role in key_roles
             for name in options[spec.role]:
+                if isinstance(ds, TableView):
+                    column = ds.variables.get(name)
+                    kind = (
+                        column.dtype.kind
+                        if column is not None and column.dtype is not None
+                        else None
+                    )
+                    if key_role and kind is not None and kind not in KEY_KINDS:
+                        errors.add(
+                            f"{spec.role}: row key requires an integer or text column ({name!r})"
+                        )
+                        continue
+                    if not key_role and kind == "O":
+                        errors.add(f"{spec.role}: unsupported object column {name!r}")
+                        continue
                 trial = (*fields, spec.field(name))
                 evidence = match_node(ds, trial)
                 if evidence.errors:
@@ -820,11 +895,13 @@ class Schema:
                 jobs.append(s)
                 jobs.extend(a for a in attrs if a.owner == s.role)
             visit(jobs, (), {}, match_node(ds, ()), {})
-        checks = (
-            tuple(s for s in arrays if isinstance(s, Coord) and s.values is not None)
-            if survivors
-            else ()
-        )
+        checks = ()
+        if survivors:
+            checks = tuple(
+                (s.role, s.values) for s in arrays if isinstance(s, Coord) and s.values is not None
+            )
+            if self.row_key is not None:
+                checks = ((self.row_key, None), *checks)
         if not survivors:
             survivors.append(Match(path, MappingProxyType({}), tuple(sorted(errors)), ()))
         elif any(s.external for s in self.systems):

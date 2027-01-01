@@ -315,6 +315,8 @@ class ConversionPlan:
 
 
 def make_plan(schema, node, *, dtypes, units, casting):
+    if schema.model != "dataset":
+        raise ValueError("conversion plans require a dataset schema")
     targets = _Targets(schema, dtypes, units, casting)
     result = schema._search(node, targets)
     if result.choice.resolution != "unique":

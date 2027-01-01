@@ -1,7 +1,8 @@
 # ArrayPact design conventions
 
-ArrayPact declares scientific array contracts for one xarray Dataset or
-DataTree node. The distribution and repository are named `arraypact`.
+ArrayPact declares scientific contracts for xarray Datasets and DataTree nodes,
+and for already-open pandas DataFrames and PyArrow Tables. The distribution
+and repository are named `arraypact`.
 In examples and tutorials, use `import arraypact as ap` for the core and
 `import arraypact_radio as apr` for the separate `arraypact-radio` distribution.
 
@@ -14,16 +15,18 @@ interpretation, JSON loading or conversion-plan replay.
 
 Schema declarations compile into immutable data. Shared axes denote the
 same concrete dimension, including when candidate roles can bind in several
-ways. Matching inspects structure and metadata. Coordinate reads belong in
-`Report.check_coordinates()`. Changes to array representations require an
-explicitly applied conversion plan.
+ways. Matching inspects structure and metadata, using a native table view
+for table inputs. Key and coordinate reads belong in `check_coordinates()`.
+Changes to dataset array representations require an explicitly applied
+conversion plan.
 
 ## Scope
 
-Matching covers one node per call. Conversion covers numeric dtype casts and
-multiplicative unit changes. Keep producer-specific assumptions and scientific
-operations such as calibration, reshaping, resampling and reference-frame
-transforms at the consumer boundary.
+Each schema matches one node or table. Bundles compose these matches across
+their inputs. Dataset conversion covers numeric dtype casts and multiplicative
+unit changes. Keep producer-specific assumptions and scientific operations
+such as calibration, reshaping, resampling and reference-frame transforms at
+the consumer boundary.
 
 ## Architecture
 

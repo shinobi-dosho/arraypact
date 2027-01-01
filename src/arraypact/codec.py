@@ -20,6 +20,7 @@ WITH_DTYPES = "arraypact/v4"
 WITH_CONSTRAINTS = "arraypact/v5"
 WITH_VALUES = "arraypact/v6"
 WITH_SYSTEMS = "arraypact/v7"
+TABLE = "arraypact/table/v1"
 REGISTRY = "spectral-si/v1"
 
 
@@ -129,6 +130,16 @@ def dumps(schema: Schema) -> str:
         doc.update(format=WITH_LINKS, unit_variables=tables)
     elif tables:
         doc.update(format=WITH_UNITS, unit_variables=tables)
+    if schema.model == "table":
+        doc.update(
+            format=TABLE,
+            row_key=schema.row_key,
+            unit_variables=tables,
+            dtype_variables=types,
+            value_variables=values,
+            constraints=schema.constraints,
+            systems=[asdict(s) for s in schema.systems],
+        )
     return (
         json.dumps(
             doc,
@@ -178,7 +189,8 @@ def loads(document: str) -> Schema:
     """Decode only the known constructors. Missing and unknown fields are errors."""
     doc = json.loads(document, object_pairs_hook=_unique, parse_constant=_unexpected)
     version = _canonical_format(doc.get("format")) if isinstance(doc, dict) else None
-    with_systems = version == WITH_SYSTEMS and doc["format"] == WITH_SYSTEMS
+    tabular = version == TABLE and doc["format"] == TABLE
+    with_systems = tabular or (version == WITH_SYSTEMS and doc["format"] == WITH_SYSTEMS)
     with_values = with_systems or (version == WITH_VALUES and doc["format"] == WITH_VALUES)
     constraints = with_values or (version == WITH_CONSTRAINTS and doc["format"] == WITH_CONSTRAINTS)
     if version not in (FORMAT, WITH_UNITS, WITH_LINKS, WITH_DTYPES) and not constraints:
@@ -197,6 +209,8 @@ def loads(document: str) -> Schema:
         keys += ("value_variables",)
     if with_systems:
         keys += ("systems",)
+    if tabular:
+        keys += ("row_key",)
     _members(doc, keys)
     if not isinstance(doc["dimensions"], dict):
         raise TypeError("expected dimensions object")
@@ -269,7 +283,7 @@ def loads(document: str) -> Schema:
         optional = (("checks",) if coord else ()) + (("units",) if with_units else ())
         if with_types:
             optional += ("dtype",)
-        if with_links and not coord:
+        if with_links and not coord and not tabular:
             optional += ("of",)
         _members(item, ("kind", "role", "dims", "kinds", "source"), optional)
         dtype = None
@@ -358,6 +372,13 @@ def loads(document: str) -> Schema:
                 ),
             )
             systems.append(System(**{k: tree(v) for k, v in record.items()}))
-        if not systems:
+        if not systems and not tabular:
             raise ValueError("expected at least one coordinate system")
-    return Schema(tuple(roles), terms, systems=tuple(systems))
+    row_key = doc["row_key"] if tabular else None
+    return Schema(
+        tuple(roles),
+        terms,
+        systems=tuple(systems),
+        model="table" if tabular else "dataset",
+        row_key=_str(row_key) if row_key is not None else None,
+    )

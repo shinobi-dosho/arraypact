@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `@ap.table` and `ap.Column` match already-open pandas DataFrames and
+  PyArrow Tables. `ap.Keyed` checks one-to-one coordinate alignment in a
+  bundle using integer or text identifiers. Table schemas and keyed bundles
+  round-trip as portable JSON.
 - `UnitVar` accepts a base unit and prefixes, with powered spellings derived
   from the declared roles. Use `allowed=` for explicit lists of spellings.
 - Coordinate systems with one-dimensional axes, multidimensional grids and

@@ -1,11 +1,38 @@
 """Value checks for a single coordinate, separate from structural matching."""
 
 from dataclasses import dataclass
+from numbers import Integral
 from typing import Literal
 
 import numpy as np
 
 Order = Literal["increasing", "decreasing", "either"]
+IDENTIFIER_KINDS = "iuUTO"
+
+
+def identifier_index(values: np.ndarray) -> dict[int | str, int]:
+    """Index one vector of exact identifiers, rejecting missing and repeated IDs."""
+    if values.ndim != 1 or values.dtype.kind not in IDENTIFIER_KINDS:
+        raise ValueError("expected a one-dimensional vector of integer or text identifiers")
+    indices = {}
+    domain = None
+    for i, value in enumerate(values):
+        if isinstance(value, str):
+            key = str(value)
+        elif isinstance(value, Integral) and not isinstance(
+            value, (bool, np.bool_, np.timedelta64)
+        ):
+            key = int(value)
+        else:
+            raise ValueError(f"expected a non-null integer or text identifier at row {i}")
+        if domain is None:
+            domain = type(key)
+        elif type(key) is not domain:
+            raise ValueError(f"mixed integer and text identifiers at row {i}")
+        if key in indices:
+            raise ValueError(f"duplicate identifier {key!r} at rows {indices[key]} and {i}")
+        indices[key] = i
+    return indices
 
 
 @dataclass(frozen=True, slots=True)
