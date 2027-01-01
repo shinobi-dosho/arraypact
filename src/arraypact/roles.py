@@ -6,7 +6,7 @@ Name selectors search just one namespace. Missing explicit references never trig
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from numbers import Integral
@@ -652,7 +652,7 @@ class Schema:
 
         return make_plan(self, node, dtypes=dtypes, units=units, casting=casting)
 
-    def _search(self, node, targets=None) -> Report:
+    def _search(self, node, targets=None, *, key_roles: Collection[str] = ()) -> Report:
         """Use the same candidate search for strict and requested representations."""
         arrays = [s for s in self.roles if isinstance(s, Var)]
         attrs = [s for s in self.roles if isinstance(s, Attr)]
@@ -864,6 +864,7 @@ class Schema:
                 if isinstance(ds, TableView)
                 else ("coords" if isinstance(spec, Coord) else "data_vars")
             )
+            key_role = spec.role == self.row_key or spec.role in key_roles
             for name in options[spec.role]:
                 if isinstance(ds, TableView):
                     column = ds.variables.get(name)
@@ -872,12 +873,12 @@ class Schema:
                         if column is not None and column.dtype is not None
                         else None
                     )
-                    if spec.role == self.row_key and kind is not None and kind not in KEY_KINDS:
+                    if key_role and kind is not None and kind not in KEY_KINDS:
                         errors.add(
                             f"{spec.role}: row key requires an integer or text column ({name!r})"
                         )
                         continue
-                    if spec.role != self.row_key and kind == "O":
+                    if not key_role and kind == "O":
                         errors.add(f"{spec.role}: unsupported object column {name!r}")
                         continue
                 trial = (*fields, spec.field(name))

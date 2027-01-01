@@ -67,6 +67,8 @@ The DataFrame index has no role in matching. Key checks run in
 Use pandas `StringDtype` and Arrow string types for portable `kinds="U"`.
 A pandas object column can serve as a key with `kinds=""` or `kinds="O"`
 when the explicit check verifies homogeneous integer or text identifiers.
+In a bundle, a `Keyed` requirement can request that check for a column
+without a table-wide `key=True` declaration.
 Nullable primitive dtypes retain their logical kinds in metadata and native
 columns retain their original nulls. Supported kinds include booleans,
 integers, floats, strings, timezone-free timestamps and durations, plus
@@ -253,7 +255,7 @@ one-dimensional roles in distinct members by their row identifiers. Each
 key is a distinct role on its local value axis. Domain lengths and coordinate
 metadata can rule out a match immediately. The explicit coordinate check
 requires unique, non-null identifiers and exact coverage on both sides,
-then compares each pair of values at the declared scales. The matched
+then compares each pair of non-null values at the declared scales. The matched
 objects keep their row order and layout. See the [cube and channel-noise
 tutorial](tutorials/tables.md) for a mixed bundle.
 Time intervals and integer counts are distinct. A temporal comparison that

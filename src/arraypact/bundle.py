@@ -11,6 +11,7 @@ from numbers import Integral
 from types import MappingProxyType
 
 import numpy as np
+from pandas import isna
 
 from .matcher import DimRef, Match, RoleRef
 from .metadata import Scalar, ValueRule, ValueVar, literal
@@ -368,7 +369,18 @@ class Bundle:
         """Resolve local alternatives jointly without merging datasets or reading vectors."""
         if nodes.keys() != dict(self.members).keys():
             raise ValueError(f"expected bundle inputs {tuple(dict(self.members))}")
-        reports = {k: s.match(nodes[k]) for k, s in self.members}
+        keys = {}
+        for group in self._groups:
+            for member, role in group.by or ():
+                keys.setdefault(member, set()).add(role)
+        reports = {
+            member: (
+                schema._search(nodes[member], key_roles=keys[member])
+                if schema.model == "table" and member in keys
+                else schema.match(nodes[member])
+            )
+            for member, schema in self.members
+        }
         failures = {f"{k}: {r.explain()}" for k, r in reports.items() if r.validation == "invalid"}
         rows = []
         if not failures:
@@ -521,6 +533,13 @@ def _same_coordinates(left, right, left_scale, right_scale, atol):
         abs(exact(x) * x_scale - exact(y) * y_scale) <= limit
         for x, y in zip(left.flat, right.flat, strict=True)
     )
+
+
+def _missing_coordinates(values):
+    # StringDType can use None as its missing sentinel. Inspect the Python
+    # representation in that case without coercing other coordinate dtypes.
+    observed = values.astype(object) if values.dtype.kind == "T" else values
+    return np.ma.is_masked(observed) or isna(observed).any()
 
 
 def _candidate(bundle, reports, branches):
@@ -803,6 +822,10 @@ class BundleReport:
                 other = vector(item)
                 if first.shape != other.shape:
                     return f"{label}: coordinate shapes differ for {items[0]} and {item}"
+                if order is not None:
+                    for spec, values in ((items[0], first), (item, other)):
+                        if _missing_coordinates(values):
+                            return f"{label}: missing coordinate values in {spec}"
                 if (item.factor is not None or atol) and not (
                     first.dtype.kind in "biufc"
                     and other.dtype.kind in "biufc"

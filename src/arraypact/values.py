@@ -19,7 +19,9 @@ def identifier_index(values: np.ndarray) -> dict[int | str, int]:
     for i, value in enumerate(values):
         if isinstance(value, str):
             key = str(value)
-        elif isinstance(value, Integral) and not isinstance(value, (bool, np.bool_)):
+        elif isinstance(value, Integral) and not isinstance(
+            value, (bool, np.bool_, np.timedelta64)
+        ):
             key = int(value)
         else:
             raise ValueError(f"expected a non-null integer or text identifier at row {i}")

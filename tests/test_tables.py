@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from threading import Lock
 
 import arraypact_radio as apr
 import dask
@@ -169,14 +170,17 @@ def test_table_uses_logical_types_metadata_aliases_and_native_columns(backend):
     assert "duplicate table column labels" in Noise.match(duplicate).explain()
 
 
-def test_pandas_report_keeps_the_selected_columns_when_source_is_replaced():
+def test_pandas_report_keeps_columns_and_scientific_metadata_without_copying_opaque_attrs():
     data = table_input("pandas", list(IDS))
+    data.attrs["opaque"] = Lock()
     report = Noise.match(data)
     data["channel_id"] = pd.array([4, 4, 4], dtype="UInt64")
     data["observed_rms"] = pd.array([4.0, 5.0, 6.0], dtype="Float32")
+    data.attrs["columns"]["centre"]["observer"] = "BARY"
     checked = report.check_coordinates()
     assert native_list(checked.bind()["channel"]) == list(IDS)
     assert native_list(checked.bind()["rms"]) == pytest.approx([0.3, 0.1, 0.2])
+    assert checked.bind()["frequency.observer"] == "LSRK"
 
 
 @ap.table
@@ -332,6 +336,146 @@ def test_keyed_has_no_radio_dependency_and_accepts_plain_columns():
     assert joined.match(a=df, b=arrow).check_coordinates().validation == "valid"
     wrong = arrow.set_column(1, "value", pa.array([data[1], data[1], data[2]], type=pa.uint64()))
     assert joined.match(a=df, b=wrong).check_coordinates().validation == "invalid"
+
+
+@ap.table
+class PlainCoordinates:
+    identifier = ap.Column(source="id")
+    centre = ap.Column(source="centre")
+    rms = ap.Column(source="rms")
+
+
+def keyed_tables(schema=PlainCoordinates):
+    pair = ap.bundle(left=schema, right=PlainCoordinates)
+    refs = ap.Refs(pair)
+    return pair.refine(
+        ap.Keyed(
+            refs.left.centre, refs.right.centre, by=(refs.left.identifier, refs.right.identifier)
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "sample,pdtype,atype",
+    [
+        (2**63 + 1, "UInt64", pa.uint64()),
+        (5, "Int64", pa.int64()),
+        (False, "boolean", pa.bool_()),
+        ("text", "string", pa.string()),
+        (3.5, "Float64", pa.float64()),
+    ],
+)
+@pytest.mark.parametrize("side", ["left", "right", "both"])
+def test_keyed_plain_columns_reject_missing_coordinates(sample, pdtype, atype, side):
+    left = pa.table(
+        {
+            "id": [1, 2],
+            "centre": pa.array([sample, sample if side == "right" else None], type=atype),
+            "rms": pa.array([1.0, None], type=pa.float64()),
+        },
+    )
+    right = pd.DataFrame(
+        {
+            "id": [2, 1],
+            "centre": pd.array([sample if side == "left" else None, sample], dtype=pdtype),
+            "rms": pd.array([None, 1.0], dtype="Float64"),
+        },
+    )
+    report = keyed_tables().match(left=left, right=right)
+    assert report.validation == "incomplete"
+    checked = report.check_coordinates()
+    assert checked.validation == "invalid"
+    failing_side = "left" if side in ("left", "both") else "right"
+    assert f"missing coordinate values in {failing_side}.centre" in checked.explain()
+
+
+def test_keyed_missing_value_check_leaves_unchecked_payloads_and_ordered_shares_alone(monkeypatch):
+    left = pa.table({"id": [1, 2], "centre": pa.array([5, 6]), "rms": [1.0, None]})
+    right = pd.DataFrame(
+        {
+            "id": [2, 1],
+            "centre": pd.array([6, 5], dtype="Int64"),
+            "rms": pd.array([None, 1.0], dtype="Float64"),
+        }
+    )
+    original = TableView.__getitem__
+
+    def read(view, name):
+        assert name != "rms"
+        return original(view, name)
+
+    monkeypatch.setattr(TableView, "__getitem__", read)
+    assert keyed_tables().match(left=left, right=right).check_coordinates().validation == "valid"
+    pair = ap.bundle(left=PlainCoordinates, right=PlainCoordinates)
+    refs = ap.Refs(pair)
+    ordered = pair.share(centre=(refs.left.centre, refs.right.centre))
+    missing = left.set_column(1, "centre", pa.array([5, None], type=pa.int64()))
+    assert ordered.match(left=missing, right=missing).check_coordinates().validation == "valid"
+
+
+@pytest.mark.parametrize(
+    "temporal",
+    [
+        np.timedelta64(1, "ns"),
+        np.timedelta64(1, "s"),
+        np.timedelta64(1, "D"),
+        np.timedelta64("NaT", "ns"),
+    ],
+)
+def test_temporal_objects_are_invalid_identifiers(temporal):
+    objects = pd.Series([temporal, 2], dtype=object)
+    report = KeyOnly.match(pd.DataFrame({"id": objects}))
+    assert report.validation == "incomplete"
+    checked = report.check_coordinates()
+    assert checked.validation == "invalid"
+    assert "integer or text identifier" in checked.explain()
+
+    left = pd.DataFrame({"id": objects, "centre": [5.0, 6.0], "rms": [0.1, 0.2]})
+    right = pa.table({"id": [1, 2], "centre": [5.0, 6.0], "rms": [0.1, 0.2]})
+    report = keyed_tables().match(left=left, right=right)
+    assert report.validation == "incomplete"
+    checked = report.check_coordinates()
+    assert checked.validation == "invalid"
+    assert "left.identifier" in checked.explain()
+    assert "integer or text identifier" in checked.explain()
+
+
+@pytest.mark.parametrize("ids", [["a", "b"], [2**63 + 1, 2**63 + 2]])
+def test_bundle_only_object_keys_resolve_alternatives_without_weakening_local_schema(ids):
+    schema = PlainCoordinates.with_sources(identifier=("id", "bad"))
+    left = pd.DataFrame(
+        {
+            "id": pd.Series(ids, dtype=object),
+            "bad": pd.Series([ids[0], ids[0]], dtype=object),
+            "centre": [5.0, 6.0],
+            "rms": [0.1, 0.2],
+        },
+    )
+    right = left[["id", "centre", "rms"]].iloc[::-1]
+    right["id"] = pd.Series(list(reversed(ids)), index=right.index, dtype=object)
+    local = schema.match(left).project("rms")
+    assert local.validation == "invalid"
+    assert "unsupported object column" in local.explain()
+
+    bundle = ap.Bundle.from_json(keyed_tables(schema).to_json())
+    report = bundle.match(left=left, right=right)
+    assert "left.identifier" in report.pending_coordinates
+    with pytest.raises(ValueError, match="unchecked"):
+        report.bind()
+    bound = report.check_coordinates().bind()
+    assert bound.left.sources["identifier"] == ("columns", "id")
+    assert native_list(bound.right["identifier"]) == list(reversed(ids))
+    bad = left.drop(columns="id")
+    rejected = bundle.match(left=bad, right=right).check_coordinates()
+    assert rejected.validation == "invalid"
+    with pytest.raises(ValueError, match="duplicate identifier"):
+        rejected.bind()
+
+    # Authorizing one role as a key must not authorize an unrelated object payload.
+    left["rms"] = pd.Series([0.1, 0.2], dtype=object)
+    payload = bundle.match(left=left, right=right)
+    assert payload.validation == "invalid"
+    assert "unsupported object column 'rms'" in payload.explain()
 
 
 def test_models_and_key_preflight_use_the_actual_physical_domains():

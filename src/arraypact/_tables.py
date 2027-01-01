@@ -49,10 +49,10 @@ class TableView:
     """The metadata interface used by the role matcher, plus native column access."""
 
     def __init__(self, node: "pd.DataFrame | pa.Table", *, arrow: bool):
-        node = self._node = node if arrow else node.copy(deep=False)
         self._arrow = arrow
         self.variables = {}
         if arrow:
+            self._node = node
             self.attrs = self._arrow_attrs(node.schema.metadata)
             self.sizes = {ROW: node.num_rows}
             labels = node.schema.names
@@ -63,12 +63,16 @@ class TableView:
                     self, field.name, _arrow_dtype(field.type), self._arrow_attrs(field.metadata)
                 )
         else:
+            from pandas import DataFrame
+
             if not node.columns.is_unique:
                 raise ValueError("duplicate table column labels")
+            # Keep the column map without running pandas' deep copy of attrs.
+            self._node = DataFrame(node, copy=False)
             self.attrs = dict(node.attrs)
             self.sizes = {ROW: len(node.index)}
             column_attrs = self.attrs.get("columns", {})
-            for name, dtype in node.dtypes.items():
+            for name, dtype in self._node.dtypes.items():
                 if isinstance(name, str):
                     attrs = column_attrs.get(name, {}) if isinstance(column_attrs, Mapping) else {}
                     self.variables[name] = _Column(
