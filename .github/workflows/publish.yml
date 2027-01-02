@@ -28,20 +28,37 @@ jobs:
         run: uv build --all-packages
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
-          path: dist/
+          name: arraypact
+          path: dist/arraypact-*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arraypact-radio
+          path: dist/arraypact_radio-*
+          if-no-files-found: error
 
-  publish:
+  publish-core:
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
-    # Trusted publishing: no API token stored in the repo. Configure a
-    # publisher for each distribution at https://pypi.org/manage/account/publishing/
     permissions:
       id-token: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: arraypact
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-radio:
+    needs: publish-core
+    runs-on: ubuntu-latest
+    environment: pypi-radio
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arraypact-radio
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1

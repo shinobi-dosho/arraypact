@@ -12,6 +12,10 @@ Use Python 3.12 or newer. The repository tests 3.12, 3.13 and 3.14.
 Use `import arraypact as ap` for the core. With the radio package installed,
 use `import arraypact_radio as apr` for radio declarations.
 
+Install the core with `python -m pip install arraypact`. For radio profiles,
+install `arraypact-radio` in the same environment. To use native table inputs
+and Pint-backed unit declarations together, install `"arraypact[tables,units]"`.
+
 ## Use a checkout
 
 ```bash

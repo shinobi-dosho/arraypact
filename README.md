@@ -12,8 +12,10 @@ changes inspectable before applying them.
 
 ## Quickstart
 
-Clone the repository with Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
-This command installs the core package from the checkout and runs the example.
+Install the core with `python -m pip install arraypact` on Python 3.12 or
+newer. Install `arraypact-radio` for the radio astronomy profiles.
+
+To run the example from a checkout, use [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/shinobi-dosho/arraypact.git
@@ -46,15 +48,15 @@ assert Samples.match(wrong).validation == "invalid"
 
 ## Tutorials
 
-- [Bind symbolic axes](docs/tutorials/axes.md) and diagnose a same-sized axis mismatch ([script](examples/quickstart.py)).
-- [Infer channel counts](docs/tutorials/refinement.md), refine a schema and check producer compatibility ([script](examples/tutorial_refinement.py)).
-- [Declare related arrays](docs/tutorials/related.md) with per-sample flags and uncertainty shared across channels ([script](examples/tutorial_related.py)).
-- [Plan and replay a conversion](docs/tutorials/conversion.md) with shared dtypes, unit scaling, and JSON ([script](examples/tutorial_conversion.py)).
-- [Check signed velocities](docs/tutorials/velocity.md) on the frequency axis of a DataTree node ([script](examples/tutorial_velocity.py)).
-- [Share a frame and channel centres](docs/tutorials/bundle.md) across a catalogue, image and visibility dataset ([script](examples/tutorial_bundle.py)).
-- [Verify channel noise by identifier](docs/tutorials/tables.md) in a cube and a shuffled pandas or PyArrow table ([script](examples/tutorial_tables.py)).
+- [Bind symbolic axes](https://arraypact.readthedocs.io/en/latest/tutorials/axes.html) and diagnose a same-sized axis mismatch ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/quickstart.py)).
+- [Infer channel counts](https://arraypact.readthedocs.io/en/latest/tutorials/refinement.html), refine a schema and check producer compatibility ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_refinement.py)).
+- [Declare related arrays](https://arraypact.readthedocs.io/en/latest/tutorials/related.html) with per-sample flags and uncertainty shared across channels ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_related.py)).
+- [Plan and replay a conversion](https://arraypact.readthedocs.io/en/latest/tutorials/conversion.html) with shared dtypes, unit scaling, and JSON ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_conversion.py)).
+- [Check signed velocities](https://arraypact.readthedocs.io/en/latest/tutorials/velocity.html) on the frequency axis of a DataTree node ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_velocity.py)).
+- [Share a frame and channel centres](https://arraypact.readthedocs.io/en/latest/tutorials/bundle.html) across a catalogue, image and visibility dataset ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_bundle.py)).
+- [Verify channel noise by identifier](https://arraypact.readthedocs.io/en/latest/tutorials/tables.html) in a cube and a shuffled pandas or PyArrow table ([script](https://github.com/shinobi-dosho/arraypact/blob/main/examples/tutorial_tables.py)).
 
-See [installation](docs/installation.md) for development and local wheels.
+See [installation](https://arraypact.readthedocs.io/en/latest/installation.html) for development and local wheels.
 The `arraypact[units]` extra uses Pint to author schemas with unit expressions.
 Exported schemas with finite unit tables can run with the core package alone,
 including schemas originally written with the radio factories.
@@ -73,5 +75,5 @@ spectral data.
 ## Attribution
 
 Please acknowledge ArrayPact and its contributors when using the software in
-research. See [CITATION.cff](CITATION.cff). The software is available under the
-[Apache License 2.0](LICENSE).
+research. See [CITATION.cff](https://github.com/shinobi-dosho/arraypact/blob/main/CITATION.cff). The software is available under the
+[Apache License 2.0](https://github.com/shinobi-dosho/arraypact/blob/main/LICENSE).

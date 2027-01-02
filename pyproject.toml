@@ -1,6 +1,6 @@
 [project]
 name = "arraypact"
-version = "0.1.0.dev6"
+version = "0.1.0"
 description = "Declarative scientific schemas for xarray datasets, DataTree nodes and tables"
 authors = [
     {name = "Sphesihle Makhathini", email = "sphemakh@gmail.com"},

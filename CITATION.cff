@@ -7,12 +7,13 @@ authors:
   given-names: Sphesihle
   email: sphemakh@gmail.com
   orcid: https://orcid.org/0000-0001-9565-9622
-abstract: Declarative schemas, symbolic types and conversion plans for xarray datasets and DataTree nodes.
-version: 0.1.0.dev6
+abstract: Declarative contracts for xarray datasets, DataTree nodes, pandas DataFrames and PyArrow Tables, with symbolic constraints and conversion plans for datasets.
+version: 0.1.0
 keywords:
 - xarray
 - scientific data validation
 - array schemas
+- tabular data
 license: Apache-2.0
 repository-code: https://github.com/shinobi-dosho/arraypact
 url: https://github.com/shinobi-dosho/arraypact

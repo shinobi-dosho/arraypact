@@ -119,9 +119,20 @@ in the PR description — see
 
 The project follows [Semantic Versioning](https://semver.org/). The maintainer
 updates both workspace versions, the exact core pin in `radio/pyproject.toml`,
-`CITATION.cff` and `uv.lock`. Publishing a GitHub Release runs CI and builds
-wheels and source distributions for both packages. The publish workflow uses
-trusted publishing configured separately for each distribution.
+`CITATION.cff` and `uv.lock`. Publishing one GitHub Release runs CI and builds
+both distributions. The workflow uploads the core wheel and source archive
+first, then uploads the radio artifacts using the second publisher.
+
+For a first release, register one pending GitHub Trusted Publisher per project
+in the [PyPI publishing settings](https://pypi.org/manage/account/publishing/).
+Both entries use owner `shinobi-dosho`, repository `arraypact` and workflow
+filename `publish.yml`. Use the following GitHub environments so PyPI can
+distinguish the two pending entries.
+
+| PyPI project | GitHub environment |
+| --- | --- |
+| `arraypact` | `pypi` |
+| `arraypact-radio` | `pypi-radio` |
 
 ## License
 
