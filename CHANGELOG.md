@@ -5,12 +5,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## 0.1.0
+
+First stable release of `arraypact` and `arraypact-radio`. Both support
+Python 3.12 and newer. Installing `arraypact-radio` installs the matching
+version of the core package.
+
 ### Added
 
 - `@ap.table` and `ap.Column` match already-open pandas DataFrames and
   PyArrow Tables. `ap.Keyed` checks one-to-one coordinate alignment in a
-  bundle using integer or text identifiers. Table schemas and keyed bundles
-  round-trip as portable JSON.
+  bundle using integer or text identifiers. Table schemas use
+  `arraypact/table/v1` JSON and keyed bundles use `arraypact/bundle/v2`.
 - `UnitVar` accepts a base unit and prefixes, with powered spellings derived
   from the declared roles. Use `allowed=` for explicit lists of spellings.
 - Coordinate systems with one-dimensional axes, multidimensional grids and
@@ -30,7 +36,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   bounded length inference and directed schema compatibility checks.
 - Portable `arraypact/v5` documents for refined schemas. Earlier schema
   formats remain readable.
-
 - Core schema authoring and matching for xarray Datasets and DataTree nodes, with
   symbolic axes, units, dtypes, related arrays and explicit coordinate checks.
 - Inspectable conversion plans with JSON replay for dtype casts and unit scaling.
@@ -38,7 +43,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   visibility and gain profiles, and portable schema examples.
 - Executable tutorials, API reference and CI for Python 3.12 through 3.14.
 
-### Changed
+### Migration from development versions
 
-- The core now imports as `arraypact`. Examples use `import arraypact as ap`
-  and `import arraypact_radio as apr`.
+- Replace `import ArrayPact` with `import arraypact as ap`. The radio package
+  imports as `arraypact_radio`. The core reads `xrroles/v1` through `xrroles/v4`
+  schemas and `xrroles/plan/v1` conversion plans from earlier prototypes.

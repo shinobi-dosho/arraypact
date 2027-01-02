@@ -39,7 +39,7 @@ wheels = [
 
 [[package]]
 name = "arraypact"
-version = "0.1.0.dev6"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
@@ -131,7 +131,7 @@ tests = [
 
 [[package]]
 name = "arraypact-radio"
-version = "0.1.0.dev6"
+version = "0.1.0"
 source = { editable = "radio" }
 dependencies = [
     { name = "arraypact" },
