@@ -9,6 +9,8 @@ authors:
   orcid: https://orcid.org/0000-0001-9565-9622
 abstract: Declarative contracts for xarray datasets, DataTree nodes, pandas DataFrames and PyArrow Tables, with symbolic constraints and conversion plans for datasets.
 version: 0.1.0
+doi: 10.5281/zenodo.25894669
+date-released: 2027-01-02
 keywords:
 - xarray
 - scientific data validation

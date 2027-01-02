@@ -74,6 +74,8 @@ spectral data.
 
 ## Attribution
 
-Please acknowledge ArrayPact and its contributors when using the software in
-research. See [CITATION.cff](https://github.com/shinobi-dosho/arraypact/blob/main/CITATION.cff). The software is available under the
+When using ArrayPact 0.1.0 in research, cite the
+[Zenodo software release](https://doi.org/10.5281/zenodo.25894669).
+The [citation metadata](https://github.com/shinobi-dosho/arraypact/blob/main/CITATION.cff)
+give the author, version and DOI. The software is available under the
 [Apache License 2.0](https://github.com/shinobi-dosho/arraypact/blob/main/LICENSE).
